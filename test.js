@@ -112,12 +112,13 @@ function createAppHarness({ initialStorage = {}, hasSwController = false, popupA
       },
       querySelectorAll(sel) {
         if (sel === ".q-chip.current") return chips.filter((c) => c.classList.contains("current"));
-        if (sel === "input") return [{ disabled: false }, { disabled: false }, { disabled: false }, { disabled: false }];
+        if (sel === "input") return (this._inputs ||= [{ disabled: false }, { disabled: false }, { disabled: false }, { disabled: false }]);
         if (sel === "label.opt-item") {
-          return (this._labels ||= [0, 1, 2, 3].map((j) => ({
-            classList: makeClassList(),
-            querySelector: () => makeEl(`${id}_n_${j}`),
-          })));
+          return (this._labels ||= [0, 1, 2, 3].map((j) => {
+            const noteEl = makeEl(`${id}_n_${j}`);
+            noteEl.hidden = true;
+            return { classList: makeClassList(), querySelector: () => noteEl };
+          }));
         }
         return [];
       },
@@ -366,7 +367,7 @@ async function testLazySamplingAndFallbackCap() {
 }
 
 async function testBlankSubmitAndRaces() {
-  const h = createAppHarness();
+  const h = createAppHarness({ initialStorage: { instantExplain: "0" } });
   await h.waitReady();
   h.getEl("exam").value = "115年第二次";
   h.getEl("subject").value = "神經疾病物理治療學";
@@ -416,6 +417,7 @@ async function testBlankSubmitAndRaces() {
 async function testStatsAndTrends() {
   const h = createAppHarness({
     initialStorage: {
+      instantExplain: "0",
       examHistory: JSON.stringify([
         { time: "t2", subject: "115年第二次・神經疾病物理治療學", correct: 2, total: 5, pct: 40 },
         { time: "t1", subject: "全部", correct: 5, total: 10, pct: 50 },
@@ -534,6 +536,105 @@ async function testFirstTimeUiDefaults() {
   assert.strictEqual(h.getEl("wrongActions").hidden, false);
 }
 
+async function testInstantExplainMode() {
+  // 1. Default ON, persists "0" to turn OFF
+  const h = createAppHarness();
+  await h.waitReady();
+  assert.strictEqual(h.getEl("instantExplain").checked, true);
+
+  h.getEl("exam").value = "115年第二次";
+  h.getEl("subject").value = "神經疾病物理治療學";
+  h.getEl("count").value = "3";
+  await h.ctx.startQuiz("normal");
+
+  assert(h.getEl("quiz").innerHTML.includes('id="cancelQuiz"'));
+  assert(!h.getEl("quiz").innerHTML.includes('type="submit"'));
+  assert(!h.getEl("quiz").innerHTML.includes("完成並記錄成績"));
+  const p = vm.runInNewContext("picked", h.ctx);
+
+  // Answer Q1 right and Q2 wrong via onchange -> immediate lock + reveal + chip color + live progress, NO storage writes yet
+  const q0Right = p[0].answer;
+  const q1Wrong = (p[1].answer + 1) % 4;
+  h.getEl("q0")._checkedIdx = q0Right;
+  h.getEl("quiz").onchange({
+    target: { name: "q0", value: String(q0Right), matches: (s) => s === 'input[type="radio"]' },
+  });
+  h.getEl("q1")._checkedIdx = q1Wrong;
+  h.getEl("quiz").onchange({
+    target: { name: "q1", value: String(q1Wrong), matches: (s) => s === 'input[type="radio"]' },
+  });
+
+  assert.strictEqual(h.getEl("q0").className, "right");
+  assert.strictEqual(h.getEl("q1").className, "wrong");
+  assert(h.getEl("q0").querySelectorAll("input").every((el) => el.disabled === true));
+  assert.strictEqual(h.getEl("q0").querySelector(".explain").hidden, false);
+  assert.strictEqual(h.getEl("q0").querySelectorAll("label.opt-item")[0].querySelector(".opt-note").hidden, false);
+  assert(h.chips[0].classList.contains("right") && !h.chips[0].classList.contains("answered"));
+  assert(h.chips[1].classList.contains("wrong"));
+  assert(h.getEl("quizProgress").innerHTML.includes("2 / 3"));
+  assert(h.getEl("quizProgress").innerHTML.includes("答對 1、答錯 1"));
+  assert.strictEqual(h.getEl("result").hidden, true);
+  assert.strictEqual(h.store.get("wrongBook"), undefined);
+  assert.strictEqual(h.store.get("subjectStats"), undefined);
+  assert.strictEqual(h.store.get("examHistory"), undefined);
+
+  // 2. Cancel quiz leaves zero records
+  h.getEl("cancelQuiz").onclick();
+  assert.strictEqual(h.store.get("wrongBook"), undefined);
+  assert.strictEqual(h.store.get("subjectStats"), undefined);
+  assert.strictEqual(h.store.get("examHistory"), undefined);
+
+  // 3. Re-run and answer all 3 questions -> auto-finalizes without scrolling away; submit() is a no-op
+  await h.ctx.startQuiz("normal");
+  h.scrolled.length = 0;
+  const p2 = vm.runInNewContext("picked", h.ctx);
+  h.getEl("q0")._checkedIdx = p2[0].answer;
+  h.getEl("quiz").onchange({
+    target: { name: "q0", value: String(p2[0].answer), matches: (s) => s === 'input[type="radio"]' },
+  });
+  h.getEl("q1")._checkedIdx = (p2[1].answer + 1) % 4;
+  h.getEl("quiz").onchange({
+    target: { name: "q1", value: String(h.getEl("q1")._checkedIdx), matches: (s) => s === 'input[type="radio"]' },
+  });
+  assert.strictEqual(h.getEl("result").hidden, true);
+  h.getEl("q2")._checkedIdx = p2[2].answer;
+  h.getEl("quiz").onchange({
+    target: { name: "q2", value: String(p2[2].answer), matches: (s) => s === 'input[type="radio"]' },
+  });
+  assert.strictEqual(h.getEl("result").hidden, false);
+  assert.strictEqual(h.getEl("jumpUnanswered").hidden, true);
+  assert(!h.scrolled.includes("result"));
+  assert.strictEqual(h.getEl("score").textContent, "得分：2 / 3（67 分）");
+  assert.strictEqual(JSON.parse(h.store.get("wrongBook")).length, 1);
+  assert.strictEqual(JSON.parse(h.store.get("subjectStats"))["神經疾病物理治療學"].total, 3);
+  assert.strictEqual(JSON.parse(h.store.get("examHistory")).length, 1);
+
+  await h.ctx.submit({ preventDefault() {} });
+  assert.strictEqual(JSON.parse(h.store.get("examHistory")).length, 1);
+
+  // 4. Turn OFF -> persists "0", renders "交卷", onchange does NOT reveal
+  h.getEl("instantExplain").checked = false;
+  h.getEl("instantExplain").onchange();
+  assert.strictEqual(h.store.get("instantExplain"), "0");
+
+  const hOff = createAppHarness({ initialStorage: { instantExplain: "0" } });
+  await hOff.waitReady();
+  assert.strictEqual(hOff.getEl("instantExplain").checked, false);
+  hOff.getEl("exam").value = "115年第二次";
+  hOff.getEl("subject").value = "神經疾病物理治療學";
+  hOff.getEl("count").value = "2";
+  await hOff.ctx.startQuiz("normal");
+  assert(hOff.getEl("quiz").innerHTML.includes(">交卷<"));
+  const pOff = vm.runInNewContext("picked", hOff.ctx);
+  hOff.getEl("q0")._checkedIdx = pOff[0].answer;
+  hOff.getEl("quiz").onchange({
+    target: { name: "q0", value: String(pOff[0].answer), matches: (s) => s === 'input[type="radio"]' },
+  });
+  assert.strictEqual(pOff[0]._revealed, undefined);
+  assert.strictEqual(hOff.getEl("q0").className, "");
+  assert(hOff.chips[0].classList.contains("answered"));
+}
+
 (async () => {
   await testChunksAndDecompression();
   await testServiceWorker();
@@ -542,6 +643,7 @@ async function testFirstTimeUiDefaults() {
   await testStatsAndTrends();
   await testPwaAndPopupFallback();
   await testFirstTimeUiDefaults();
+  await testInstantExplainMode();
   console.log("All test.js suites passed!");
 })().catch((err) => {
   console.error(err);

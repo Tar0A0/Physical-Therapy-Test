@@ -8,6 +8,8 @@ let picked = [];
 let lastMode = "normal";
 let isLoadingQuiz = false;
 let isGrading = false;
+let quizInstantExplain = false;
+let quizFinalized = false;
 let submitToken = 0;
 let lastNavIdx = -1;
 let noticeTimer = null;
@@ -99,15 +101,26 @@ function updateQuizProgress() {
   const progressEl = $("quizProgress");
   if (!progressEl || !picked.length) return;
   let answered = 0;
+  let rightCount = 0;
+  let wrongCount = 0;
   const grid = $("quizNumGrid");
   for (let i = 0; i < picked.length; i++) {
-    const isChecked = Boolean($(`q${i}`)?.querySelector("input:checked"));
+    const q = picked[i];
+    const isChecked = Boolean(q?._revealed || $(`q${i}`)?.querySelector("input:checked"));
     if (isChecked) answered++;
+    if (q?._revealed) {
+      if (q._ok) rightCount++;
+      else wrongCount++;
+    }
     const chip = grid?.querySelector(`.q-chip[data-qidx="${i}"]`);
-    if (chip) chip.classList.toggle("answered", isChecked);
+    if (chip && !q?._revealed) chip.classList.toggle("answered", isChecked);
   }
   const remaining = picked.length - answered;
-  progressEl.innerHTML = `作答進度：<strong>${answered} / ${picked.length}</strong>${remaining > 0 ? `（剩 ${remaining} 題）` : "（已全部作答）"}`;
+  if (quizInstantExplain) {
+    progressEl.innerHTML = `作答進度：<strong>${answered} / ${picked.length}</strong>${answered > 0 ? `（答對 ${rightCount}、答錯 ${wrongCount}）` : `（剩 ${remaining} 題）`}`;
+  } else {
+    progressEl.innerHTML = `作答進度：<strong>${answered} / ${picked.length}</strong>${remaining > 0 ? `（剩 ${remaining} 題）` : "（已全部作答）"}`;
+  }
   const fillEl = $("quizProgressFill");
   if (fillEl) fillEl.style.width = `${Math.round((answered / picked.length) * 100)}%`;
   const jumpBtn = $("jumpUnanswered");
@@ -872,6 +885,8 @@ async function startQuiz(mode = "normal") {
     });
 
     lastNavIdx = -1;
+    quizInstantExplain = Boolean($("instantExplain")?.checked);
+    quizFinalized = false;
     $("quiz").innerHTML =
       `<div id="quizNav" class="quiz-nav">
         <div class="quiz-nav-head">
@@ -897,7 +912,9 @@ async function startQuiz(mode = "normal") {
           `).join("")}
           <p class="explain" hidden></p>
         </fieldset>`).join("") +
-      `<div class="quiz-actions"><button type="submit">交卷</button><button type="button" id="cancelQuiz" class="secondary">返回重選</button></div>`;
+      (quizInstantExplain
+        ? `<div class="quiz-actions"><button type="button" id="cancelQuiz" class="secondary">返回重選</button></div>`
+        : `<div class="quiz-actions"><button type="submit">交卷</button><button type="button" id="cancelQuiz" class="secondary">返回重選</button></div>`);
     updateQuizProgress();
     $("cancelQuiz").onclick = () => {
       submitToken++;
@@ -1010,13 +1027,117 @@ async function askGeminiWithQuestion(q, chosen, btnEl, target = "aiMode") {
   }
 }
 
+function revealQuestionResult(q, i, chosen) {
+  if (q._revealed) return Boolean(q._ok);
+  const ok = chosen !== null && (q.answers ? q.answers.includes(chosen) : chosen === q.answer);
+  q.chosen = chosen;
+  q._ok = ok;
+  q._revealed = true;
+
+  const box = $(`q${i}`);
+  if (box) {
+    box.className = ok ? "right" : "wrong";
+    box.querySelectorAll("input").forEach((el) => (el.disabled = true));
+    const ex = box.querySelector(".explain");
+    const ansIndices = q.answers || [q.answer];
+    const ansLabel = ansIndices.map((a) => `(${"ABCDEFGH"[a]}) ${fmt(q.options[a])}`).join(" 或 ");
+    const source = [q.exam, q.subject, q.num ? `第 ${q.num} 題` : ""].filter(Boolean).join("・");
+
+    box.querySelectorAll("label.opt-item").forEach((labelEl, j) => {
+      const isAns = ansIndices.includes(j);
+      const isChosenWrong = chosen !== null && j === chosen && !isAns;
+      if (isAns) labelEl.classList.add("opt-correct");
+      else if (isChosenWrong) labelEl.classList.add("opt-wrong");
+      const noteEl = labelEl.querySelector(".opt-note");
+      const noteText = q.optionExplains?.[j];
+      if (noteEl && noteText) {
+        noteEl.innerHTML = `<span class="opt-tag ${isAns ? "tag-right" : "tag-wrong"}">${isAns ? "✔ 正解選項" : "✘ 選項解析"}</span> ${fmt(noteText)}`;
+        noteEl.hidden = false;
+      }
+    });
+
+    if (ex) {
+      const statusText = ok
+        ? "✔ 答對"
+        : `${chosen === null ? "✘ 未作答" : "✘ 答錯"}，正確答案：${ansLabel}`;
+      ex.innerHTML = `${statusText}${q.explain ? "｜" + esc(q.explain) : ""}` +
+        (source ? `<div class="q-source">出處：${esc(source)}</div>` : "") +
+        `<div class="gemini-bar">` +
+        `<button type="button" class="gemini-btn" data-qidx="${i}" data-target="aiMode">問問 Gemini（網頁搜尋）</button>` +
+        `<button type="button" class="gemini-btn secondary" data-qidx="${i}" data-target="geminiApp">複製題目到 Gemini App</button>` +
+        `</div>`;
+      ex.hidden = false;
+    }
+  }
+
+  const chip = $("quizNumGrid")?.querySelector(`.q-chip[data-qidx="${i}"]`);
+  if (chip) {
+    chip.classList.remove("answered");
+    chip.classList.add(ok ? "right" : "wrong");
+    chip.title = `第 ${i + 1} 題：${ok ? "答對" : (chosen === null ? "未作答" : "答錯")}`;
+  }
+  return ok;
+}
+
+function finalizeQuiz({ scrollToResult = true } = {}) {
+  if (isGrading || quizFinalized || !picked.length) return;
+  isGrading = true;
+  quizFinalized = true;
+  try {
+    let correct = 0;
+    let actualUnanswered = 0;
+    const perSubject = new Map();
+    const autoRemove = $("autoRemoveWrong").checked;
+    picked.forEach((q, i) => {
+      const box = $(`q${i}`);
+      const checkedEl = box.querySelector("input:checked");
+      const chosen = q._revealed ? q.chosen : (checkedEl ? +checkedEl.value : null);
+      if (chosen === null) actualUnanswered++;
+      const ok = revealQuestionResult(q, i, chosen);
+      if (ok) correct++;
+      const subName = q.subject || "未分類";
+      const subStat = perSubject.get(subName) || { c: 0, t: 0 };
+      if (ok) subStat.c++;
+      subStat.t++;
+      perSubject.set(subName, subStat);
+      const rawQ = q.rawQ || q;
+      if (!ok) addWrongQuestion(rawQ);
+      else if (autoRemove) removeWrongQuestion(getQKey(rawQ));
+    });
+    renderWrongBook();
+    const seenMap = loadSeenMap();
+    const submitTs = Date.now();
+    for (const q of picked) seenMap[getQKey(q.rawQ || q)] = submitTs;
+    saveSeenMap(seenMap);
+    updateRepeatInfo();
+    $("quiz").querySelector(".quiz-actions")?.remove();
+    const pct = Math.round((correct / picked.length) * 100);
+    if ($("jumpUnanswered")) $("jumpUnanswered").hidden = true;
+    if ($("quizProgress")) {
+      $("quizProgress").innerHTML = `批改結果：<strong>${correct} / ${picked.length}</strong>（答對 ${correct}、答錯 ${picked.length - correct}）`;
+    }
+    if ($("quizProgressFill")) $("quizProgressFill").style.width = `${pct}%`;
+    const unansweredNote = actualUnanswered ? `，未作答 ${actualUnanswered} 題` : "";
+    $("score").textContent = `得分：${correct} / ${picked.length}（${pct} 分${unansweredNote}）`;
+    $("result").hidden = false;
+    if (scrollToResult) $("result").scrollIntoView({ behavior: "smooth" });
+    const exam = $("exam").value;
+    const baseLabel = exam && exam !== "全部" ? `${exam}・${$("subject").value}` : $("subject").value;
+    const label = lastMode === "wrong" ? `[錯題] ${baseLabel}` : baseLabel;
+    recordSubjectStats(perSubject, submitTs);
+    saveHistory({ time: new Date().toLocaleString(), subject: label, correct, total: picked.length, pct });
+  } finally {
+    isGrading = false;
+  }
+}
+
 async function submit(e) {
   e.preventDefault();
-  if (isGrading) return;
+  if (quizInstantExplain || isGrading || quizFinalized) return;
   const myToken = ++submitToken;
   const unansweredNums = [];
-  picked.forEach((_, i) => {
-    if (!$(`q${i}`).querySelector("input:checked")) unansweredNums.push(i + 1);
+  picked.forEach((q, i) => {
+    if (!q._revealed && !$(`q${i}`).querySelector("input:checked")) unansweredNums.push(i + 1);
   });
   if (unansweredNums.length) {
     const previewList = unansweredNums.slice(0, 10).map((n) => `第 ${n} 題`).join("、");
@@ -1039,91 +1160,7 @@ async function submit(e) {
     hideNotice(false);
   }
 
-  isGrading = true;
-  try {
-    let correct = 0;
-    let actualUnanswered = 0;
-    const perSubject = new Map();
-    const autoRemove = $("autoRemoveWrong").checked;
-    picked.forEach((q, i) => {
-      const box = $(`q${i}`);
-      const checkedEl = box.querySelector("input:checked");
-      const chosen = checkedEl ? +checkedEl.value : null;
-      q.chosen = chosen;
-      if (chosen === null) actualUnanswered++;
-      const ok = chosen !== null && (q.answers ? q.answers.includes(chosen) : chosen === q.answer);
-      if (ok) correct++;
-      const subName = q.subject || "未分類";
-      const subStat = perSubject.get(subName) || { c: 0, t: 0 };
-      if (ok) subStat.c++;
-      subStat.t++;
-      perSubject.set(subName, subStat);
-      const rawQ = q.rawQ || q;
-      if (!ok) addWrongQuestion(rawQ);
-      else if (autoRemove) removeWrongQuestion(getQKey(rawQ));
-      box.className = ok ? "right" : "wrong";
-      box.querySelectorAll("input").forEach((el) => (el.disabled = true));
-      const ex = box.querySelector(".explain");
-      const ansIndices = q.answers || [q.answer];
-      const ansLabel = ansIndices.map((a) => `(${"ABCDEFGH"[a]}) ${fmt(q.options[a])}`).join(" 或 ");
-      const source = [q.exam, q.subject, q.num ? `第 ${q.num} 題` : ""].filter(Boolean).join("・");
-
-      box.querySelectorAll("label.opt-item").forEach((labelEl, j) => {
-        const isAns = ansIndices.includes(j);
-        const isChosenWrong = chosen !== null && j === chosen && !isAns;
-        if (isAns) labelEl.classList.add("opt-correct");
-        else if (isChosenWrong) labelEl.classList.add("opt-wrong");
-        const noteEl = labelEl.querySelector(".opt-note");
-        const noteText = q.optionExplains?.[j];
-        if (noteEl && noteText) {
-          noteEl.innerHTML = `<span class="opt-tag ${isAns ? "tag-right" : "tag-wrong"}">${isAns ? "✔ 正解選項" : "✘ 選項解析"}</span> ${fmt(noteText)}`;
-          noteEl.hidden = false;
-        }
-      });
-
-      const statusText = ok
-        ? "✔ 答對"
-        : `${chosen === null ? "✘ 未作答" : "✘ 答錯"}，正確答案：${ansLabel}`;
-      ex.innerHTML = `${statusText}${q.explain ? "｜" + esc(q.explain) : ""}` +
-        (source ? `<div class="q-source">出處：${esc(source)}</div>` : "") +
-        `<div class="gemini-bar">` +
-        `<button type="button" class="gemini-btn" data-qidx="${i}" data-target="aiMode">問問 Gemini（網頁搜尋）</button>` +
-        `<button type="button" class="gemini-btn secondary" data-qidx="${i}" data-target="geminiApp">複製題目到 Gemini App</button>` +
-        `</div>`;
-      ex.hidden = false;
-
-      const chip = $("quizNumGrid")?.querySelector(`.q-chip[data-qidx="${i}"]`);
-      if (chip) {
-        chip.classList.remove("answered");
-        chip.classList.add(ok ? "right" : "wrong");
-        chip.title = `第 ${i + 1} 題：${ok ? "答對" : (chosen === null ? "未作答" : "答錯")}`;
-      }
-    });
-    renderWrongBook();
-    const seenMap = loadSeenMap();
-    const submitTs = Date.now();
-    for (const q of picked) seenMap[getQKey(q.rawQ || q)] = submitTs;
-    saveSeenMap(seenMap);
-    updateRepeatInfo();
-    $("quiz").querySelector(".quiz-actions").remove();
-    const pct = Math.round((correct / picked.length) * 100);
-    if ($("jumpUnanswered")) $("jumpUnanswered").hidden = true;
-    if ($("quizProgress")) {
-      $("quizProgress").innerHTML = `批改結果：<strong>${correct} / ${picked.length}</strong>（答對 ${correct}、答錯 ${picked.length - correct}）`;
-    }
-    if ($("quizProgressFill")) $("quizProgressFill").style.width = `${pct}%`;
-    const unansweredNote = actualUnanswered ? `，未作答 ${actualUnanswered} 題` : "";
-    $("score").textContent = `得分：${correct} / ${picked.length}（${pct} 分${unansweredNote}）`;
-    $("result").hidden = false;
-    $("result").scrollIntoView({ behavior: "smooth" });
-    const exam = $("exam").value;
-    const baseLabel = exam && exam !== "全部" ? `${exam}・${$("subject").value}` : $("subject").value;
-    const label = lastMode === "wrong" ? `[錯題] ${baseLabel}` : baseLabel;
-    recordSubjectStats(perSubject, submitTs);
-    saveHistory({ time: new Date().toLocaleString(), subject: label, correct, total: picked.length, pct });
-  } finally {
-    isGrading = false;
-  }
+  finalizeQuiz({ scrollToResult: true });
 }
 
 // ---------- 錯題簿 ----------
@@ -1447,8 +1484,20 @@ $("quiz").onsubmit = submit;
 $("quiz").onchange = (e) => {
   if (!e.target.matches('input[type="radio"]')) return;
   const m = String(e.target.name || "").match(/^q(\d+)$/);
-  if (m) lastNavIdx = +m[1];
+  if (m) {
+    const idx = +m[1];
+    lastNavIdx = idx;
+    if (quizInstantExplain && picked[idx] && !picked[idx]._revealed) {
+      const rawVal = e.target.value ?? $(`q${idx}`)?.querySelector("input:checked")?.value;
+      const chosen = rawVal !== undefined && rawVal !== null && rawVal !== "" ? +rawVal : null;
+      revealQuestionResult(picked[idx], idx, Number.isNaN(chosen) ? null : chosen);
+    }
+  }
   updateQuizProgress();
+  if (quizInstantExplain && !quizFinalized && picked.length && picked.every((q) => q._revealed)) {
+    hideNotice(false);
+    finalizeQuiz({ scrollToResult: false });
+  }
 };
 $("quiz").onclick = (e) => {
   const chip = e.target.closest(".q-chip");
@@ -1503,6 +1552,12 @@ $("backHome").onclick = () => {
 
 $("noRepeatMode").value = localStorage.getItem("noRepeatMode") || "paper";
 $("noRepeatHours").value = localStorage.getItem("noRepeatHours") || "12";
+if ($("instantExplain")) {
+  $("instantExplain").checked = localStorage.getItem("instantExplain") !== "0";
+  $("instantExplain").onchange = () => {
+    localStorage.setItem("instantExplain", $("instantExplain").checked ? "1" : "0");
+  };
+}
 $("noRepeatMode").onchange = () => {
   localStorage.setItem("noRepeatMode", $("noRepeatMode").value);
   updateRepeatInfo();
