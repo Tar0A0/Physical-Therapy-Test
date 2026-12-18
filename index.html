@@ -22,8 +22,20 @@
           <p class="page-eyebrow">專技高考・物理治療師</p>
           <h1>國考隨機抽題測驗</h1>
           <p id="bankInfo" class="page-sub">載入題庫索引中…</p>
+          <p id="streakLine" class="streak-line" hidden></p>
           <button id="resetBank" type="button" class="secondary inline-reset-btn" hidden>切回歷屆國考題庫</button>
         </header>
+
+        <div id="resumeDraftCard" class="resume-card" hidden>
+          <div class="resume-info">
+            <div class="resume-title">上次測驗尚未完成</div>
+            <div id="resumeDraftMeta" class="resume-sub"></div>
+          </div>
+          <div class="resume-actions">
+            <button id="resumeDraftBtn" type="button" class="resume-btn">繼續作答</button>
+            <button id="discardDraftBtn" type="button" class="secondary resume-btn">捨棄</button>
+          </div>
+        </div>
 
         <div class="draw-grid">
           <label class="field-box">年份
@@ -31,6 +43,15 @@
           </label>
           <label class="field-box">科目
             <select id="subject"></select>
+          </label>
+        </div>
+
+        <div class="keyword-section">
+          <label class="field-box" for="keywordFilter">關鍵字專題（選填）
+            <div class="keyword-input-wrap">
+              <input id="keywordFilter" type="search" placeholder="例：ACL、Brunnstrom、步態、心電圖（空白分隔多關鍵字）" autocomplete="off" />
+              <button id="clearKeyword" type="button" class="keyword-clear" aria-label="清除關鍵字" hidden>✕</button>
+            </div>
           </label>
         </div>
 
@@ -67,9 +88,18 @@
       <div class="tab-panel" data-tab-panel="wrong" hidden>
         <header class="page-head">
           <p class="page-eyebrow">復習清單</p>
-          <h2>錯題簿</h2>
+          <h2>錯題與收藏</h2>
           <p id="wrongInfo" class="page-sub">尚無錯題</p>
         </header>
+
+        <div id="reviewSubTabs" class="sub-tabs" role="tablist" aria-label="複習分類">
+          <button type="button" class="sub-tab active" data-subtab="wrong" role="tab" aria-selected="true">
+            錯題簿 <span id="wrongTabCount" class="sub-tab-count">0</span>
+          </button>
+          <button type="button" class="sub-tab" data-subtab="bookmarks" role="tab" aria-selected="false">
+            收藏與筆記 <span id="bookmarkTabCount" class="sub-tab-count">0</span>
+          </button>
+        </div>
 
         <div id="wrongSection" class="wrong-section is-empty">
           <div id="wrongActions" class="wrong-actions" hidden>
@@ -77,8 +107,37 @@
             <label class="inline"><input id="autoRemoveWrong" type="checkbox" /> 答對自動移出</label>
             <button id="clearWrong" type="button" class="secondary" hidden>清空錯題簿</button>
           </div>
+          <div id="wrongFilterBar" class="review-filter-bar" hidden>
+            <input id="wrongSearch" type="search" class="review-search" placeholder="搜尋錯題題幹、選項或筆記…" autocomplete="off" />
+            <div class="review-filter-row">
+              <select id="wrongSubjectFilter" aria-label="依科目篩選錯題">
+                <option value="全部">全部科目</option>
+              </select>
+              <select id="wrongSort" aria-label="錯題排序">
+                <option value="recent">最近答錯優先</option>
+                <option value="count">錯最多次優先</option>
+              </select>
+            </div>
+          </div>
           <div id="wrongList" hidden></div>
-          <p class="tab-footnote">答錯或未作答的題目會自動收錄於此；點選題目可展開選項與詳解。</p>
+          <p class="tab-footnote">答錯或未作答的題目會自動收錄於此；點選題目可展開選項、詳解與個人筆記。</p>
+        </div>
+
+        <div id="bookmarkSection" class="wrong-section is-empty" hidden>
+          <div id="bookmarkActions" class="wrong-actions" hidden>
+            <button id="startBookmark" type="button" disabled>收藏測驗</button>
+            <button id="clearBookmarks" type="button" class="secondary" hidden>清空收藏</button>
+          </div>
+          <div id="bookmarkFilterBar" class="review-filter-bar" hidden>
+            <input id="bookmarkSearch" type="search" class="review-search" placeholder="搜尋收藏題目或個人筆記…" autocomplete="off" />
+            <div class="review-filter-row">
+              <select id="bookmarkSubjectFilter" aria-label="依科目篩選收藏">
+                <option value="全部">全部科目</option>
+              </select>
+            </div>
+          </div>
+          <div id="bookmarkList" hidden></div>
+          <p class="tab-footnote">作答時按下「★ 收藏」或寫下「✎ 筆記」的題目會集中於此，方便考前快速翻閱。</p>
         </div>
       </div>
 
@@ -91,9 +150,11 @@
 
         <p id="statsEmpty" class="tab-footnote">尚無作答紀錄，先抽題練習後即可在此檢視各科正確率。</p>
         <div id="history" hidden>
+          <div id="studyMetrics" class="study-metrics" hidden></div>
           <div id="subjectStatsList" class="stats-list"></div>
-          <p class="tab-footnote">依作答紀錄即時計算；可展開最近紀錄或清除統計。</p>
+          <p class="tab-footnote">虛線為 60% 及格線；點選科目右側「練習」可直接針對該科出題。</p>
           <div class="history-actions">
+            <button id="practiceWeakBtn" type="button" hidden>一鍵特訓最弱科</button>
             <button id="toggleRecentHistory" type="button" class="secondary" hidden>檢視最近紀錄</button>
             <button id="clearHistory" type="button" class="secondary">清除統計與紀錄</button>
           </div>
@@ -110,10 +171,45 @@
         <header class="page-head">
           <p class="page-eyebrow">題庫與偏好</p>
           <h2>設定</h2>
-          <p class="page-sub">題庫管理與抽題偏好都在這裡，不佔抽題版面。</p>
+          <p class="page-sub">外觀、題庫管理與學習紀錄備份都在這裡，不佔抽題版面。</p>
         </header>
 
         <div class="settings-list">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">外觀主題</div>
+              <div class="setting-sub">夜間刷題可切換為護眼深色紙本模式</div>
+            </div>
+            <select id="themeMode" class="setting-select" aria-label="外觀主題">
+              <option value="auto">跟隨系統</option>
+              <option value="light">淺色紙本</option>
+              <option value="dark">深色夜間</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">閱讀字體大小</div>
+              <div class="setting-sub">調整題幹、選項與解析的文字大小</div>
+            </div>
+            <select id="fontSizeMode" class="setting-select" aria-label="閱讀字體大小">
+              <option value="normal">標準</option>
+              <option value="large">偏大</option>
+              <option value="xlarge">特大</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">學習紀錄備份與還原</div>
+              <div class="setting-sub">匯出或匯入錯題簿、收藏、筆記、統計與已抽紀錄（JSON）</div>
+            </div>
+            <div class="setting-btn-group">
+              <button id="exportDataBtn" type="button" class="secondary setting-btn">匯出</button>
+              <label class="file setting-btn">匯入<input id="importDataFile" type="file" accept=".json,application/json" hidden /></label>
+            </div>
+          </div>
+
           <div class="setting-row">
             <div class="setting-info">
               <div class="setting-title">匯入題庫 CSV</div>
@@ -199,10 +295,13 @@
           <span>抽題</span>
         </button>
         <button type="button" class="nav-tab" data-tab="wrong" role="tab" aria-selected="false">
-          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="4" y="4" width="16" height="16" rx="2.5" />
-            <path d="M9.5 9.5l5 5M14.5 9.5l-5 5" />
-          </svg>
+          <span class="nav-icon-wrap">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="2.5" />
+              <path d="M9.5 9.5l5 5M14.5 9.5l-5 5" />
+            </svg>
+            <span id="wrongNavBadge" class="nav-badge" hidden></span>
+          </span>
           <span>錯題簿</span>
         </button>
         <button type="button" class="nav-tab" data-tab="stats" role="tab" aria-selected="false">
@@ -226,12 +325,19 @@
 
     <section id="result" hidden>
       <h2 id="score"></h2>
+      <p id="scoreMeta" class="score-meta" hidden></p>
       <div class="result-actions">
+        <button id="retryWrongOnly" type="button" hidden>重練本次錯題</button>
         <button id="retry" type="button">再抽一次</button>
         <button id="backHome" type="button" class="secondary">返回首頁</button>
       </div>
     </section>
   </main>
+
+  <div id="imgLightbox" class="img-lightbox" role="dialog" aria-modal="true" aria-label="附圖放大檢視" hidden>
+    <button type="button" id="imgLightboxClose" class="lightbox-close" aria-label="關閉放大檢視">✕</button>
+    <img id="imgLightboxImg" src="" alt="放大附圖" />
+  </div>
 
   <script src="app.js"></script>
 </body>

@@ -671,6 +671,98 @@ async function testTabLayoutAndSettings() {
   assert.strictEqual(h.getEl("noRepeatMode").value, "7d");
 }
 
+async function testPowerUpgrades() {
+  const h = createAppHarness({ initialStorage: { instantExplain: "0" } });
+  await h.waitReady();
+
+  // 1. Keyword topic search filters matching questions
+  h.getEl("exam").value = "115年第二次";
+  h.getEl("subject").value = "神經疾病物理治療學";
+  h.getEl("count").value = "3";
+  h.getEl("keywordFilter").value = "脊髓";
+  await h.ctx.startQuiz("normal");
+  const kwPicked = vm.runInNewContext("picked", h.ctx);
+  assert(kwPicked.length >= 1 && kwPicked.length <= 3);
+  assert(kwPicked.every((q) => {
+    const txt = [q.q, ...(q.options || []), q.explain || "", ...(q.optionExplains || [])].join(" ");
+    return txt.includes("脊髓");
+  }));
+  h.getEl("keywordFilter").value = "";
+
+  // 2. Flag, strike-through, bookmark, personal note & draft auto-save/resume
+  h.ctx.toggleQuestionFlag(0);
+  h.ctx.toggleOptionEliminated(0, 1);
+  h.ctx.toggleQuestionBookmarkInQuiz(0);
+  const q0Key = h.ctx.getQKey(kwPicked[0].rawQ || kwPicked[0]);
+  h.ctx.saveQuestionNote(q0Key, "記憶口訣：測試筆記");
+  assert.strictEqual(h.ctx.getQuestionNote(q0Key), "記憶口訣：測試筆記");
+  assert.strictEqual(h.ctx.isQuestionBookmarked(q0Key), true);
+  assert.strictEqual(h.ctx.loadBookmarks().length, 1);
+  assert.strictEqual(h.chips[0].classList.contains("flagged"), true);
+
+  // Draft saved on interaction and restorable
+  const draft = h.ctx.loadQuizDraft();
+  assert(draft && draft.items.length === kwPicked.length);
+  assert.strictEqual(draft.items[0]._flagged, true);
+  assert.deepStrictEqual(Array.from(draft.items[0]._eliminated), [1]);
+  h.ctx.renderResumeDraftCard();
+  assert.strictEqual(h.getEl("resumeDraftCard").hidden, false);
+
+  // Resume restores state cleanly
+  h.ctx.resumeQuizFromDraft();
+  const resumed = vm.runInNewContext("picked", h.ctx);
+  assert.strictEqual(resumed[0]._flagged, true);
+  assert.deepStrictEqual(Array.from(resumed[0]._eliminated), [1]);
+
+  // 3. Finalize clears draft, records daily streak, shows review filter & retryWrongOnly
+  resumed.forEach((q, idx) => {
+    h.getEl(`q${idx}`)._checkedIdx = idx === 0 ? (q.answer + 1) % 4 : q.answer;
+  });
+  await h.ctx.submit({ preventDefault() {} });
+  assert.strictEqual(h.ctx.loadQuizDraft(), null);
+  assert.strictEqual(h.getEl("retryWrongOnly").hidden, false);
+  assert.strictEqual(h.getEl("quizFilterBar").hidden, false);
+  assert.strictEqual(h.ctx.computeStudyStreak().todayCount, resumed.length);
+  assert.strictEqual(h.ctx.computeStudyStreak().streakDays, 1);
+  assert.strictEqual(h.getEl("wrongNavBadge").hidden, false);
+  assert.strictEqual(h.getEl("wrongNavBadge").textContent, "1");
+
+  // Review filter hides correct questions when set to "wrong"
+  h.ctx.applyQuizReviewFilter("wrong");
+  assert.strictEqual(h.getEl("q0").hidden, false);
+  if (resumed.length > 1) assert.strictEqual(h.getEl("q1").hidden, true);
+  h.ctx.applyQuizReviewFilter("all");
+  if (resumed.length > 1) assert.strictEqual(h.getEl("q1").hidden, false);
+
+  // 4. Wrong book search & sort
+  h.ctx.addWrongQuestion({ exam: "114年第一次", subject: "骨科疾病物理治療學", num: 10, q: "ACL 前十字韌帶測試", options: ["Lachman", "B", "C", "D"], answer: 0 });
+  h.ctx.addWrongQuestion({ exam: "114年第一次", subject: "骨科疾病物理治療學", num: 10, q: "ACL 前十字韌帶測試", options: ["Lachman", "B", "C", "D"], answer: 0 });
+  h.getEl("wrongSort").value = "count";
+  const sortedWrong = h.ctx.getFilteredWrongBook();
+  assert.strictEqual(sortedWrong[0].wrongCount, 2);
+  h.getEl("wrongSearch").value = "Lachman";
+  const searchedWrong = h.ctx.getFilteredWrongBook();
+  assert.strictEqual(searchedWrong.length, 1);
+  h.getEl("wrongSearch").value = "";
+
+  // 5. JSON backup & restore roundtrip
+  const backup = h.ctx.buildStudyBackupPayload();
+  assert.strictEqual(backup.version, 1);
+  const h2 = createAppHarness();
+  await h2.waitReady();
+  h2.ctx.restoreStudyBackupPayload(backup);
+  assert.strictEqual(h2.ctx.loadBookmarks().length, 1);
+  assert.strictEqual(h2.ctx.getQuestionNote(q0Key), "記憶口訣：測試筆記");
+  assert.strictEqual(h2.ctx.loadWrongBook().length, 2);
+
+  // 6. Lightbox open & close
+  h.ctx.openImgLightbox("img/test.png");
+  assert.strictEqual(h.getEl("imgLightbox").hidden, false);
+  assert.strictEqual(h.getEl("imgLightboxImg").src, "img/test.png");
+  h.ctx.closeImgLightbox();
+  assert.strictEqual(h.getEl("imgLightbox").hidden, true);
+}
+
 (async () => {
   await testChunksAndDecompression();
   await testServiceWorker();
@@ -681,6 +773,7 @@ async function testTabLayoutAndSettings() {
   await testFirstTimeUiDefaults();
   await testInstantExplainMode();
   await testTabLayoutAndSettings();
+  await testPowerUpgrades();
   console.log("All test.js suites passed!");
 })().catch((err) => {
   console.error(err);
