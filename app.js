@@ -1220,50 +1220,63 @@ function renderWrongBook() {
   const list = loadWrongBook();
   $("wrongSection")?.classList.toggle("is-empty", !list.length);
   if ($("wrongActions")) $("wrongActions").hidden = !list.length;
-  $("wrongInfo").textContent = list.length
-    ? `錯題簿：共 ${list.length} 題`
-    : "錯題簿：尚無錯題（答錯或未作答的題目會自動收錄於此）";
+  $("wrongInfo").textContent = list.length ? `共 ${list.length} 題` : "尚無錯題";
   $("startWrong").disabled = !list.length;
-  $("toggleWrongList").hidden = !list.length;
+  if ($("toggleWrongList")) $("toggleWrongList").hidden = !list.length;
   $("clearWrong").hidden = !list.length;
   if (!list.length) {
     $("wrongList").hidden = true;
     $("wrongList").innerHTML = "";
-    $("toggleWrongList").textContent = "檢視錯題清單";
+    if ($("toggleWrongList")) $("toggleWrongList").textContent = "檢視錯題清單";
     return;
   }
+  $("wrongList").hidden = false;
   $("wrongList").innerHTML = list.map((q) => {
     const key = getQKey(q);
-    const source = [q.exam, q.subject, q.num ? `第 ${q.num} 題` : ""].filter(Boolean).join("・") || "自訂題庫";
+    const source = [q.exam, shortSubjectName(q.subject || "未分類"), q.num ? `第 ${q.num} 題` : ""].filter(Boolean).join("・") || "自訂題庫";
     const ansIndices = q.answers || [q.answer];
     return `
-      <div class="wrong-card">
-        <div class="wrong-meta">
-          <span>${esc(source)}｜錯 ${q.wrongCount || 1} 次${q.lastTime ? `｜${esc(q.lastTime)}` : ""}</span>
+      <details class="wrong-card">
+        <summary class="wrong-summary">
+          <div class="wrong-meta">
+            <span>${esc(source)}｜錯 ${q.wrongCount || 1} 次</span>
+          </div>
+          <div class="wrong-stem">${fmt(q.q)}</div>
+        </summary>
+        <div class="wrong-detail">
           <div class="wrong-meta-actions">
             <button type="button" class="gemini-btn wrong-gemini" data-key="${esc(key)}" data-target="aiMode">問問 Gemini（網頁搜尋）</button>
             <button type="button" class="gemini-btn secondary wrong-gemini" data-key="${esc(key)}" data-target="geminiApp">複製題目到 Gemini App</button>
             <button type="button" class="secondary wrong-remove" data-key="${esc(key)}">移出</button>
           </div>
+          ${q.options.map((opt, j) => {
+            const isAns = ansIndices.includes(j);
+            const noteText = q.optionExplains?.[j];
+            return `
+              <div class="wrong-opt ${isAns ? "opt-correct" : ""}">
+                <span class="opt-text">(${"ABCDEFGH"[j]}) ${fmt(opt)}</span>
+                ${noteText ? `<div class="opt-note"><span class="opt-tag ${isAns ? "tag-right" : "tag-wrong"}">${isAns ? "✔ 正解選項" : "✘ 選項解析"}</span> ${fmt(noteText)}</div>` : ""}
+              </div>`;
+          }).join("")}
+          ${q.explain ? `<p class="explain">${esc(q.explain)}</p>` : ""}
         </div>
-        <div class="q-title">${fmt(q.q)}</div>
-        ${q.options.map((opt, j) => {
-          const isAns = ansIndices.includes(j);
-          const noteText = q.optionExplains?.[j];
-          return `
-            <div class="wrong-opt ${isAns ? "opt-correct" : ""}">
-              <span class="opt-text">(${"ABCDEFGH"[j]}) ${fmt(opt)}</span>
-              ${noteText ? `<div class="opt-note"><span class="opt-tag ${isAns ? "tag-right" : "tag-wrong"}">${isAns ? "✔ 正解選項" : "✘ 選項解析"}</span> ${fmt(noteText)}</div>` : ""}
-            </div>`;
-        }).join("")}
-        ${q.explain ? `<p class="explain">${esc(q.explain)}</p>` : ""}
-      </div>`;
+      </details>`;
   }).join("");
 }
 
 // ---------- 成績紀錄與各科統計 ----------
+const SHORT_SUBJECT_MAP = {
+  "物理治療基礎學": "基礎學",
+  "物理治療學概論": "概論",
+  "物理治療技術學": "技術學",
+  "神經疾病物理治療學": "神經",
+  "骨科疾病物理治療學": "骨科",
+  "心肺疾病與小兒疾病物理治療學": "心肺與小兒",
+};
+
 function shortSubjectName(name) {
-  return String(name || "未分類").replace(/（[^）]*）$/, "");
+  const base = String(name || "未分類").replace(/（[^）]*）$/, "");
+  return SHORT_SUBJECT_MAP[base] || base;
 }
 
 function loadSubjectStats() {
@@ -1360,7 +1373,9 @@ function renderHistory() {
     }))
     .sort((a, b) => a.pct - b.pct || a.ratio - b.ratio || b.total - a.total);
 
-  $("history").hidden = !entries.length && !h.length;
+  const hasData = Boolean(entries.length || h.length);
+  $("history").hidden = !hasData;
+  if ($("statsEmpty")) $("statsEmpty").hidden = hasData;
 
   if ($("statsSummary")) {
     if (entries.length) {
@@ -1369,11 +1384,11 @@ function renderHistory() {
       const avgPct = Math.round((sumCorrect / sumTotal) * 100);
       const weakList = entries.filter((e) => e.pct < 60);
       const weakNote = weakList.length
-        ? `・弱科（<60%）：${weakList.map((e) => `${shortSubjectName(e.subject)} ${e.pct}%`).join("、")}`
-        : "・目前各科皆達 60% 以上";
-      $("statsSummary").textContent = `總累計作答 ${sumTotal} 題・平均正確率 ${avgPct}%${weakNote}`;
+        ? `・弱科：${weakList.map((e) => `${shortSubjectName(e.subject)} ${e.pct}%`).join("、")}`
+        : "";
+      $("statsSummary").textContent = `平均正確率 ${avgPct}%・累計作答 ${sumTotal} 題${weakNote}`;
     } else {
-      $("statsSummary").textContent = "";
+      $("statsSummary").textContent = "完成一次測驗後，依作答紀錄即時計算。";
     }
   }
 
@@ -1381,25 +1396,14 @@ function renderHistory() {
     $("subjectStatsList").innerHTML = entries.map((e) => {
       const tierCls = e.pct < 60 ? " is-weak" : (e.pct < 80 ? " is-mid" : "");
       const trend = computeSubjectTrend(e.recent);
-      const barsHtml = e.recent.slice(-8).map((r) => {
-        const rp = r.t ? Math.round((r.c / r.t) * 100) : 0;
-        const hPx = Math.max(3, Math.round((rp / 100) * 20));
-        return `<span class="trend-bar${rp < 60 ? " low" : ""}" style="height:${hPx}px" title="${r.c}/${r.t}（${rp}%）"></span>`;
-      }).join("");
+      const titleText = `${e.subject}：${e.correct} / ${e.total} 題（${trend.label}）`;
       return `
-        <div class="stat-row${tierCls}">
-          <div class="stat-head">
-            <span class="stat-name" title="${esc(e.subject)}">${esc(shortSubjectName(e.subject))}${e.pct < 60 ? '<span class="weak-badge">弱科</span>' : ""}</span>
-            <span class="stat-nums"><span class="stat-pct">${e.pct}%</span>（${e.correct} / ${e.total} 題）</span>
-          </div>
-          <div class="stat-bar-track" title="虛線標記為 60% 及格線">
+        <div class="stat-row${tierCls}" title="${esc(titleText)}">
+          <span class="stat-name" title="${esc(e.subject)}">${esc(shortSubjectName(e.subject))}</span>
+          <div class="stat-bar-track">
             <div class="stat-bar-fill" style="width:${e.pct}%"></div>
-            <div class="stat-pass-mark"></div>
           </div>
-          <div class="stat-trend">
-            <span>近期走勢：${barsHtml ? `<span class="trend-bars">${barsHtml}</span>` : "—"}</span>
-            <span class="${trend.cls}" title="${esc(trend.title)}">${esc(trend.label)}</span>
-          </div>
+          <span class="stat-pct">${e.pct}%</span>
         </div>`;
     }).join("");
   }
@@ -1441,11 +1445,13 @@ $("autoRemoveWrong").onchange = () => {
   localStorage.setItem("autoRemoveWrong", $("autoRemoveWrong").checked ? "1" : "0");
 };
 
-$("toggleWrongList").onclick = () => {
-  const willShow = $("wrongList").hidden;
-  $("wrongList").hidden = !willShow;
-  $("toggleWrongList").textContent = willShow ? "隱藏錯題清單" : "檢視錯題清單";
-};
+if ($("toggleWrongList")) {
+  $("toggleWrongList").onclick = () => {
+    const willShow = $("wrongList").hidden;
+    $("wrongList").hidden = !willShow;
+    $("toggleWrongList").textContent = willShow ? "隱藏錯題清單" : "檢視錯題清單";
+  };
+}
 
 $("clearWrong").onclick = async () => {
   if (!(await askConfirm("確定要清空所有錯題嗎？", { confirmText: "確認清空", danger: true }))) return;
@@ -1552,6 +1558,22 @@ $("backHome").onclick = () => {
 
 $("noRepeatMode").value = localStorage.getItem("noRepeatMode") || "paper";
 $("noRepeatHours").value = localStorage.getItem("noRepeatHours") || "12";
+let lastActiveRepeatMode = $("noRepeatMode").value !== "off" ? $("noRepeatMode").value : "paper";
+function syncNoRepeatToggleUI() {
+  const isOn = $("noRepeatMode").value !== "off";
+  if (isOn) lastActiveRepeatMode = $("noRepeatMode").value;
+  if ($("noRepeatToggle")) $("noRepeatToggle").checked = isOn;
+  if ($("noRepeatPeriodWrap")) $("noRepeatPeriodWrap").hidden = !isOn;
+}
+syncNoRepeatToggleUI();
+if ($("noRepeatToggle")) {
+  $("noRepeatToggle").onchange = () => {
+    $("noRepeatMode").value = $("noRepeatToggle").checked ? lastActiveRepeatMode : "off";
+    localStorage.setItem("noRepeatMode", $("noRepeatMode").value);
+    syncNoRepeatToggleUI();
+    updateRepeatInfo();
+  };
+}
 if ($("instantExplain")) {
   $("instantExplain").checked = localStorage.getItem("instantExplain") !== "0";
   $("instantExplain").onchange = () => {
@@ -1560,6 +1582,7 @@ if ($("instantExplain")) {
 }
 $("noRepeatMode").onchange = () => {
   localStorage.setItem("noRepeatMode", $("noRepeatMode").value);
+  syncNoRepeatToggleUI();
   updateRepeatInfo();
 };
 $("noRepeatHours").onchange = () => {
@@ -1754,6 +1777,26 @@ function initPwa() {
   if (!isFile && typeof navigator !== "undefined" && navigator.serviceWorker?.register) {
     navigator.serviceWorker.register("./sw.js").catch(() => {});
   }
+}
+
+function switchTab(tabName) {
+  if (typeof document.querySelectorAll !== "function") return;
+  document.querySelectorAll("#bottomNav .nav-tab").forEach((btn) => {
+    const active = btn.dataset.tab === tabName;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+  });
+  document.querySelectorAll("#setup .tab-panel").forEach((panel) => {
+    panel.hidden = panel.dataset.tabPanel !== tabName;
+  });
+  window.scrollTo(0, 0);
+}
+
+if ($("bottomNav")) {
+  $("bottomNav").onclick = (e) => {
+    const btn = e.target.closest("[data-tab]");
+    if (btn) switchTab(btn.dataset.tab);
+  };
 }
 
 initPwa();

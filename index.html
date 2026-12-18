@@ -16,77 +16,118 @@
 <body>
   <div id="noticeBar" class="notice-bar" role="status" aria-live="polite" hidden></div>
   <main>
-    <h1>國考隨機抽題測驗</h1>
-
     <section id="setup">
-      <div class="row">
-        <label>年分
-          <select id="exam"></select>
-        </label>
-        <label>科目
-          <select id="subject"></select>
-        </label>
-        <label class="count-field">題數
-          <div class="count-input-wrap">
-            <input id="count" type="number" min="1" value="1" />
-            <div id="countPresets" class="count-presets" aria-label="常用題數">
-              <button type="button" class="secondary preset-btn" data-count="1">1</button>
-              <button type="button" class="secondary preset-btn" data-count="10">10</button>
-              <button type="button" class="secondary preset-btn" data-count="20">20</button>
-              <button type="button" class="secondary preset-btn" data-count="50">50</button>
-              <button type="button" class="secondary preset-btn" data-count="80">80</button>
-            </div>
-          </div>
-        </label>
-        <label class="inline"><input id="instantExplain" type="checkbox" checked /> 作答後立即顯示解析</label>
-        <button id="start">開始抽題</button>
-      </div>
+      <div class="tab-panel" data-tab-panel="draw">
+        <header class="page-head">
+          <p class="page-eyebrow">專技高考・物理治療師</p>
+          <h1>國考隨機抽題測驗</h1>
+          <p id="bankInfo" class="page-sub">載入題庫索引中…</p>
+          <button id="resetBank" type="button" class="secondary inline-reset-btn" hidden>切回歷屆國考題庫</button>
+        </header>
 
-      <details id="advancedQuiz" class="fold-panel">
-        <summary>進階抽題設定（避免重複、打亂選項）</summary>
-        <div class="fold-body">
-          <div class="fold-grid">
-            <label>避免重複
-              <select id="noRepeatMode">
-                <option value="paper">同份考卷／範圍抽完前不重複</option>
-                <option value="1h">1 小時內不重複</option>
-                <option value="6h">6 小時內不重複</option>
-                <option value="24h">24 小時（1 天）內不重複</option>
-                <option value="3d">3 天內不重複</option>
-                <option value="7d">7 天內不重複</option>
-                <option value="30d">30 天內不重複</option>
-                <option value="custom">自訂時效（小時）</option>
-                <option value="off">不限制（可重複抽題）</option>
-              </select>
-            </label>
-            <label id="customHoursWrap" hidden>時效（小時）
-              <input id="noRepeatHours" type="number" min="1" value="12" />
-            </label>
-          </div>
-          <label class="inline"><input id="mixOptions" type="checkbox" checked /> 選項順序也打亂</label>
+        <div class="draw-grid">
+          <label class="field-box">年份
+            <select id="exam"></select>
+          </label>
+          <label class="field-box">科目
+            <select id="subject"></select>
+          </label>
         </div>
-      </details>
 
-      <div id="repeatBar" class="repeat-bar">
-        <span id="repeatInfo"></span>
-        <button id="resetSeen" type="button" class="secondary" hidden>重置此範圍已抽紀錄</button>
+        <div class="count-section">
+          <div class="count-head">
+            <span class="field-label">題數</span>
+            <label class="count-custom">自訂 <input id="count" type="number" min="1" value="1" /> 題</label>
+          </div>
+          <div id="countPresets" class="count-presets" aria-label="常用題數">
+            <button type="button" class="preset-btn" data-count="1">1 題</button>
+            <button type="button" class="preset-btn" data-count="10">10 題</button>
+            <button type="button" class="preset-btn" data-count="20">20 題</button>
+            <button type="button" class="preset-btn" data-count="50">50 題</button>
+            <button type="button" class="preset-btn" data-count="80">80 題</button>
+          </div>
+        </div>
+
+        <label class="toggle-row" for="instantExplain">
+          <div class="toggle-text">
+            <span class="toggle-title">作答後立即顯示解析</span>
+            <span class="toggle-sub">關閉時全部答完才公布對錯，接近正式考試</span>
+          </div>
+          <input id="instantExplain" type="checkbox" class="toggle-input" checked />
+        </label>
+
+        <button id="start" class="start-cta">開始抽題</button>
+
+        <div id="repeatBar" class="repeat-foot">
+          <span id="repeatInfo"></span>
+          <button id="resetSeen" type="button" class="link-btn" hidden>重置此範圍已抽紀錄</button>
+        </div>
       </div>
 
-      <div class="bank">
-        <span id="bankInfo"></span>
-        <button id="resetBank" type="button" class="secondary" hidden>切回歷屆國考題庫</button>
-        <button id="offlineCacheBtn" type="button" class="secondary" title="平時點到才載入；搭車無網路前可先下載全部題庫">離線下載全題庫</button>
-        <button id="installPwaBtn" type="button" class="secondary" hidden>安裝至主畫面</button>
-      </div>
-      <p id="iosInstallHint" class="ios-hint" hidden>iPhone 加入桌面：點選瀏覽器下方「分享」→「加入主畫面」，通勤無網路也能刷題。</p>
+      <div class="tab-panel" data-tab-panel="wrong" hidden>
+        <header class="page-head">
+          <p class="page-eyebrow">復習清單</p>
+          <h2>錯題簿</h2>
+          <p id="wrongInfo" class="page-sub">尚無錯題</p>
+        </header>
 
-      <details id="advancedBank" class="fold-panel">
-        <summary>進階題庫管理（匯入 CSV、考選部同步）</summary>
-        <div class="fold-body">
-          <div class="fold-actions">
-            <label class="file">匯入 CSV 題庫<input id="csvFile" type="file" accept=".csv" hidden /></label>
-            <a href="template.csv" download>下載 CSV 範本</a>
-            <button id="toggleMoexSync" type="button" class="secondary">考選部 OpenData 同步</button>
+        <div id="wrongSection" class="wrong-section is-empty">
+          <div id="wrongActions" class="wrong-actions" hidden>
+            <button id="startWrong" type="button" disabled>錯題測驗</button>
+            <label class="inline"><input id="autoRemoveWrong" type="checkbox" /> 答對自動移出</label>
+            <button id="clearWrong" type="button" class="secondary" hidden>清空錯題簿</button>
+          </div>
+          <div id="wrongList" hidden></div>
+          <p class="tab-footnote">答錯或未作答的題目會自動收錄於此；點選題目可展開選項與詳解。</p>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-tab-panel="stats" hidden>
+        <header class="page-head">
+          <p class="page-eyebrow">作答紀錄</p>
+          <h2>各科統計</h2>
+          <p id="statsSummary" class="page-sub">完成一次測驗後，依作答紀錄即時計算。</p>
+        </header>
+
+        <p id="statsEmpty" class="tab-footnote">尚無作答紀錄，先抽題練習後即可在此檢視各科正確率。</p>
+        <div id="history" hidden>
+          <div id="subjectStatsList" class="stats-list"></div>
+          <p class="tab-footnote">依作答紀錄即時計算；可展開最近紀錄或清除統計。</p>
+          <div class="history-actions">
+            <button id="toggleRecentHistory" type="button" class="secondary" hidden>檢視最近紀錄</button>
+            <button id="clearHistory" type="button" class="secondary">清除統計與紀錄</button>
+          </div>
+          <div id="recentHistoryWrap" hidden>
+            <table>
+              <thead><tr><th>時間</th><th>科目</th><th>答對</th><th>分數</th></tr></thead>
+              <tbody id="historyList"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-panel" data-tab-panel="settings" hidden>
+        <header class="page-head">
+          <p class="page-eyebrow">題庫與偏好</p>
+          <h2>設定</h2>
+          <p class="page-sub">題庫管理與抽題偏好都在這裡，不佔抽題版面。</p>
+        </header>
+
+        <div class="settings-list">
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">匯入題庫 CSV</div>
+              <div class="setting-sub">以自備題庫取代或補充歷屆題（<a href="template.csv" download>下載 CSV 範本</a>）</div>
+            </div>
+            <label class="file setting-btn">選擇檔案<input id="csvFile" type="file" accept=".csv" hidden /></label>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">考選部題庫同步</div>
+              <div class="setting-sub">抓取最新公告試題與答案</div>
+            </div>
+            <button id="toggleMoexSync" type="button" class="secondary setting-btn">立即同步</button>
           </div>
 
           <div id="moexSyncPanel" class="moex-sync-panel" hidden>
@@ -100,37 +141,85 @@
             </div>
             <p id="moexSyncStatus" class="moex-status">支援自動抓取「專技高考_物理治療師」試題、答案與更正答案 PDF 並重建題庫。本機啟動 <code>node sync-moex.js --serve</code> 後可於此一鍵同步，或於終端機執行 <code>node sync-moex.js</code>。</p>
           </div>
-        </div>
-      </details>
 
-      <div id="wrongSection" class="wrong-section">
-        <div class="wrong-header">
-          <strong id="wrongInfo">錯題簿：尚無錯題</strong>
-          <div id="wrongActions" class="wrong-actions" hidden>
-            <button id="startWrong" type="button" disabled>錯題測驗</button>
-            <button id="toggleWrongList" type="button" class="secondary" hidden>檢視錯題清單</button>
-            <label class="inline"><input id="autoRemoveWrong" type="checkbox" /> 答對自動移出</label>
-            <button id="clearWrong" type="button" class="secondary" hidden>清空錯題簿</button>
+          <div class="setting-row">
+            <div class="setting-info">
+              <div class="setting-title">離線下載全題庫</div>
+              <div class="setting-sub">約 2.4 MB，下載後無網路也能抽題</div>
+              <button id="installPwaBtn" type="button" class="link-btn" hidden>安裝至主畫面</button>
+              <p id="iosInstallHint" class="ios-hint" hidden>iPhone 加入桌面：瀏覽器下方「分享」→「加入主畫面」。</p>
+            </div>
+            <button id="offlineCacheBtn" type="button" class="secondary setting-btn" title="平時點到才載入；搭車無網路前可先下載全部題庫">下載</button>
           </div>
+
+          <div class="setting-row-group">
+            <label class="setting-row toggle-label" for="noRepeatToggle">
+              <div class="setting-info">
+                <div class="setting-title">避免重複抽題</div>
+                <div class="setting-sub">同一範圍內抽過的題目不再出現</div>
+              </div>
+              <input id="noRepeatToggle" type="checkbox" class="toggle-input" checked />
+            </label>
+            <div id="noRepeatPeriodWrap" class="setting-sub-row">
+              <label>不重複範圍
+                <select id="noRepeatMode">
+                  <option value="paper">同份考卷／範圍抽完前不重複</option>
+                  <option value="1h">1 小時內不重複</option>
+                  <option value="6h">6 小時內不重複</option>
+                  <option value="24h">24 小時（1 天）內不重複</option>
+                  <option value="3d">3 天內不重複</option>
+                  <option value="7d">7 天內不重複</option>
+                  <option value="30d">30 天內不重複</option>
+                  <option value="custom">自訂時效（小時）</option>
+                  <option value="off">不限制（可重複抽題）</option>
+                </select>
+              </label>
+              <label id="customHoursWrap" hidden>時效（小時）
+                <input id="noRepeatHours" type="number" min="1" value="12" />
+              </label>
+            </div>
+          </div>
+
+          <label class="setting-row toggle-label" for="mixOptions">
+            <div class="setting-info">
+              <div class="setting-title">打亂選項順序</div>
+              <div class="setting-sub">每次作答 A–D 重新排列</div>
+            </div>
+            <input id="mixOptions" type="checkbox" class="toggle-input" checked />
+          </label>
         </div>
-        <div id="wrongList" hidden></div>
       </div>
 
-      <div id="history" hidden>
-        <h3>各科正確率統計</h3>
-        <p id="statsSummary" class="stats-summary"></p>
-        <div id="subjectStatsList" class="stats-list"></div>
-        <div class="history-actions">
-          <button id="toggleRecentHistory" type="button" class="secondary" hidden>檢視最近紀錄</button>
-          <button id="clearHistory" type="button" class="secondary">清除統計與紀錄</button>
-        </div>
-        <div id="recentHistoryWrap" hidden>
-          <table>
-            <thead><tr><th>時間</th><th>科目</th><th>答對</th><th>分數</th></tr></thead>
-            <tbody id="historyList"></tbody>
-          </table>
-        </div>
-      </div>
+      <nav id="bottomNav" class="bottom-nav" role="tablist" aria-label="主要頁面">
+        <button type="button" class="nav-tab active" data-tab="draw" role="tab" aria-selected="true">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="7" y="4" width="11" height="14" rx="2" />
+            <path d="M5 8v10a2 2 0 0 0 2 2h9" />
+          </svg>
+          <span>抽題</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="wrong" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="16" rx="2.5" />
+            <path d="M9.5 9.5l5 5M14.5 9.5l-5 5" />
+          </svg>
+          <span>錯題簿</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="stats" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 19v-6M12 19V6M18 19v-9" />
+          </svg>
+          <span>各科統計</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="settings" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 8h16M4 16h16" />
+            <circle cx="9" cy="8" r="2.2" fill="var(--bg-paper)" />
+            <circle cx="15" cy="16" r="2.2" fill="var(--bg-paper)" />
+          </svg>
+          <span>設定</span>
+        </button>
+      </nav>
     </section>
 
     <form id="quiz" hidden></form>

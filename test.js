@@ -635,6 +635,42 @@ async function testInstantExplainMode() {
   assert(hOff.chips[0].classList.contains("answered"));
 }
 
+async function testTabLayoutAndSettings() {
+  const html = fs.readFileSync("index.html", "utf8");
+  for (const tab of ["draw", "wrong", "stats", "settings"]) {
+    assert(html.includes(`data-tab="${tab}"`), `missing nav tab ${tab}`);
+    assert(html.includes(`data-tab-panel="${tab}"`), `missing tab panel ${tab}`);
+  }
+  const css = fs.readFileSync("style.css", "utf8");
+  assert.strictEqual((css.match(/\{/g) || []).length, (css.match(/\}/g) || []).length, "unbalanced CSS braces");
+
+  const h = createAppHarness();
+  await h.waitReady();
+
+  // shortSubjectName maps all 6 subjects cleanly
+  assert.strictEqual(h.ctx.shortSubjectName("神經疾病物理治療學"), "神經");
+  assert.strictEqual(h.ctx.shortSubjectName("心肺疾病與小兒疾病物理治療學"), "心肺與小兒");
+
+  // Wrong book renders list directly when non-empty
+  h.ctx.addWrongQuestion({ exam: "112年第一次", subject: "神經疾病物理治療學", num: 5, q: "錯題題幹", options: ["A", "B", "C", "D"], answer: 0 });
+  h.ctx.renderWrongBook();
+  assert.strictEqual(h.getEl("wrongList").hidden, false);
+  assert(h.getEl("wrongList").innerHTML.includes("錯題題幹"));
+
+  // noRepeatToggle syncs with noRepeatMode and restores previous mode
+  h.getEl("noRepeatMode").value = "7d";
+  h.getEl("noRepeatMode").onchange();
+  assert.strictEqual(h.getEl("noRepeatToggle").checked, true);
+  assert.strictEqual(h.getEl("noRepeatPeriodWrap").hidden, false);
+  h.getEl("noRepeatToggle").checked = false;
+  h.getEl("noRepeatToggle").onchange();
+  assert.strictEqual(h.getEl("noRepeatMode").value, "off");
+  assert.strictEqual(h.getEl("noRepeatPeriodWrap").hidden, true);
+  h.getEl("noRepeatToggle").checked = true;
+  h.getEl("noRepeatToggle").onchange();
+  assert.strictEqual(h.getEl("noRepeatMode").value, "7d");
+}
+
 (async () => {
   await testChunksAndDecompression();
   await testServiceWorker();
@@ -644,6 +680,7 @@ async function testInstantExplainMode() {
   await testPwaAndPopupFallback();
   await testFirstTimeUiDefaults();
   await testInstantExplainMode();
+  await testTabLayoutAndSettings();
   console.log("All test.js suites passed!");
 })().catch((err) => {
   console.error(err);
