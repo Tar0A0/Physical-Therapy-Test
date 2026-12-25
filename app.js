@@ -1873,6 +1873,189 @@ function shortSubjectName(name) {
   return SHORT_SUBJECT_MAP[base] || base;
 }
 
+// ---------- 筆記本（題庫以外的內容，六科分開） ----------
+// shortcut: 文字存在 localStorage，全站共用約 5 MB；筆記多到存不下時改放 IndexedDB
+const NOTE_SUBJECTS = Object.keys(SHORT_SUBJECT_MAP);
+const NOTE_IMAGE_MAX = 1600;
+let noteSubject = NOTE_SUBJECTS[0];
+let noteImageTarget = null;
+
+function loadNotebook() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("notebook") || "[]");
+    return saved
+      .filter((n) => n?.id && typeof n.text === "string" && NOTE_SUBJECTS.includes(n.subject))
+      .map((n) => ({ ...n, imgs: Array.isArray(n.imgs) ? n.imgs : [] }));
+  } catch {
+    return [];
+  }
+}
+
+function saveNotebook(list) {
+  try {
+    localStorage.setItem("notebook", JSON.stringify(list));
+  } catch {
+    showNotice("筆記沒有存到，瀏覽器的儲存空間可能滿了。請先把這則內容複製到別的地方。", "err", 0);
+  }
+}
+
+function findNote(id) {
+  return loadNotebook().find((n) => n.id === id);
+}
+
+// 最近編輯的排最前面；文字清空又沒有圖片等於刪除
+function saveNote(id, subject, changes) {
+  const note = { id, subject, text: "", imgs: [], ...findNote(id), ...changes, at: Date.now() };
+  const rest = loadNotebook().filter((n) => n.id !== id);
+  saveNotebook(note.text.trim() || note.imgs.length ? [note, ...rest] : rest);
+  renderNoteCounts();
+}
+
+// 圖片放 IndexedDB（localStorage 放不下），存縮小後的 data URL，備份時可以直接寫進 JSON
+function withNoteImages(mode, run) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("notebook", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("images");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction("images", mode);
+      const out = run(tx.objectStore("images"));
+      tx.oncomplete = () => { db.close(); resolve(out); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+async function readNoteImages(ids) {
+  if (!ids.length) return {};
+  const reqs = await withNoteImages("readonly", (store) => ids.map((id) => store.get(id)));
+  return Object.fromEntries(ids.map((id, i) => [id, reqs[i].result]));
+}
+
+function putNoteImages(images) {
+  const list = Object.entries(images || {}).filter(([, src]) => String(src).startsWith("data:image/"));
+  return list.length ? withNoteImages("readwrite", (store) => list.forEach(([id, src]) => store.put(src, id))) : undefined;
+}
+
+// 清掉已經沒有筆記在用的圖片
+function pruneNoteImages() {
+  return withNoteImages("readwrite", (store) => {
+    store.getAllKeys().onsuccess = (e) => {
+      const used = new Set(loadNotebook().flatMap((n) => n.imgs));
+      e.target.result.filter((id) => !used.has(id)).forEach((id) => store.delete(id));
+    };
+  }).catch(() => {});
+}
+
+async function shrinkNoteImage(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const scale = Math.min(1, NOTE_IMAGE_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#fff"; // JPEG 沒有透明，不補底色會變黑
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const src = canvas.toDataURL("image/jpeg", 0.85);
+    if (!src.startsWith("data:image/")) throw new Error("empty image");
+    return src;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function addNoteImages({ id, subject }, files) {
+  navigator.storage?.persist?.().catch(() => {}); // 請瀏覽器空間不足時不要自動清掉
+  for (const file of files) {
+    try {
+      const imgId = `i${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
+      await putNoteImages({ [imgId]: await shrinkNoteImage(file) });
+      saveNote(id, subject, { imgs: [...(findNote(id)?.imgs || []), imgId] });
+    } catch {
+      showNotice(`「${file.name}」沒有加進去，可能是瀏覽器讀不了這種檔案，或儲存空間滿了。`, "err", 0);
+    }
+    await showNoteImages(id);
+  }
+}
+
+async function showNoteImages(id) {
+  const note = findNote(id);
+  const imgs = note?.imgs || [];
+  const srcs = await readNoteImages(imgs).catch(() => ({}));
+  const card = [...$("noteList").querySelectorAll(".note-card")].find((c) => c.dataset.id === id);
+  if (!card) return;
+  card.querySelector(".wrong-meta").textContent = noteMeta(note);
+  card.querySelector(".note-imgs").innerHTML = imgs.map((imgId, i) => `
+    <div class="note-img">
+      <button type="button" class="note-img-open" aria-label="放大圖片 ${i + 1}">${srcs[imgId] ? `<img src="${esc(srcs[imgId])}" alt="" />` : "圖片讀不到"}</button>
+      <button type="button" class="note-img-remove" data-img="${esc(imgId)}" aria-label="移除圖片 ${i + 1}">✕</button>
+    </div>`).join("");
+}
+
+function searchNotebook(tokens) {
+  return loadNotebook().filter((n) => tokens.every((t) => n.text.toLowerCase().includes(t)));
+}
+
+function noteTitle(text) {
+  return text.trim().split("\n")[0].replace(/\s+/g, " ") || "未命名筆記";
+}
+
+function noteMeta(n) {
+  return n?.at ? `${getLocalDateKey(new Date(n.at))} 編輯${n.imgs.length ? `・${n.imgs.length} 張圖` : ""}` : "剛新增";
+}
+
+function renderNoteCardHtml(n, tokens) {
+  const flat = n.text.trim().replace(/\s+/g, " ");
+  // 搜尋時顯示關鍵字附近的文字，平常顯示標題後面的內容
+  const from = tokens.length ? Math.max(0, flat.toLowerCase().indexOf(tokens[0]) - 10) : noteTitle(n.text).length;
+  return `
+    <details class="wrong-card note-card" data-id="${esc(n.id)}"${n.at ? "" : " open"}>
+      <summary class="wrong-summary">
+        <div class="wrong-meta">${noteMeta(n)}</div>
+        <div class="wrong-stem">${esc(noteTitle(n.text))}</div>
+        <div class="note-snippet">${esc(flat.slice(from, from + 80))}</div>
+      </summary>
+      <div class="q-note-box">
+        <textarea class="note-text" rows="8" aria-label="筆記內容" placeholder="第一行是標題，下面寫內容…">\n${esc(n.text)}</textarea>
+      </div>
+      <div class="note-imgs"></div>
+      <div class="note-foot">
+        <button type="button" class="secondary note-add-img">加圖片</button>
+        <button type="button" class="link-btn note-delete">刪除這則筆記</button>
+      </div>
+    </details>`;
+}
+
+function renderNoteCounts(hits = searchNotebook(parseKeywordTokens($("noteSearch").value))) {
+  $("noteSubjectTabs").querySelectorAll(".sub-tab").forEach((btn) => {
+    const active = btn.dataset.subject === noteSubject;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", String(active));
+    btn.querySelector(".sub-tab-count").textContent = hits.filter((n) => n.subject === btn.dataset.subject).length;
+  });
+}
+
+function renderNotebook({ draft = null } = {}) {
+  const tokens = parseKeywordTokens($("noteSearch").value);
+  const hits = searchNotebook(tokens);
+  const shown = hits.filter((n) => n.subject === noteSubject);
+  if (draft) shown.unshift(draft);
+  renderNoteCounts(hits);
+  const name = shortSubjectName(noteSubject);
+  const empty = !tokens.length
+    ? `「${name}」還沒有筆記。`
+    : `「${name}」沒有符合的筆記${hits.length ? `，其他科有 ${hits.length} 則` : ""}。`;
+  $("noteList").innerHTML = shown.length
+    ? shown.map((n) => renderNoteCardHtml(n, tokens)).join("")
+    : `<div class="review-empty-filter">${empty}</div>`;
+}
+
 function loadSubjectStats() {
   const raw = localStorage.getItem("subjectStats");
   if (raw !== null) {
@@ -2136,6 +2319,63 @@ if ($("wrongSubjectFilter")) $("wrongSubjectFilter").onchange = () => renderWron
 if ($("wrongSort")) $("wrongSort").onchange = () => renderWrongBook();
 if ($("bookmarkSearch")) $("bookmarkSearch").oninput = () => renderBookmarks();
 if ($("bookmarkSubjectFilter")) $("bookmarkSubjectFilter").onchange = () => renderBookmarks();
+
+$("noteSubjectTabs").innerHTML = NOTE_SUBJECTS.map(
+  (s) => `<button type="button" class="sub-tab" data-subject="${s}" role="tab">${SHORT_SUBJECT_MAP[s]} <span class="sub-tab-count"></span></button>`
+).join("");
+$("noteSubjectTabs").onclick = (e) => {
+  const btn = e.target.closest("[data-subject]");
+  if (!btn) return;
+  noteSubject = btn.dataset.subject;
+  renderNotebook();
+};
+$("noteSearch").oninput = () => renderNotebook();
+$("addNote").onclick = () => {
+  $("noteSearch").value = "";
+  renderNotebook({ draft: { id: `n${Date.now()}`, text: "" } });
+  $("noteList").querySelector(".note-text")?.focus();
+};
+$("noteList").oninput = (e) => {
+  const card = e.target.closest(".note-card");
+  saveNote(card.dataset.id, noteSubject, { text: e.target.value });
+  card.querySelector(".wrong-stem").textContent = noteTitle(e.target.value);
+};
+// 展開時才讀圖片；toggle 事件不會冒泡，要在捕獲階段接
+$("noteList").addEventListener("toggle", (e) => {
+  if (e.target.open) showNoteImages(e.target.dataset.id);
+}, true);
+$("noteList").onclick = async (e) => {
+  const id = e.target.closest(".note-card")?.dataset.id;
+  const subject = noteSubject;
+  const imgId = e.target.closest(".note-img-remove")?.dataset.img;
+  if (e.target.closest(".note-img-open")) {
+    openImgLightbox(e.target.closest(".note-img-open").querySelector("img")?.src);
+  } else if (e.target.closest(".note-add-img")) {
+    noteImageTarget = { id, subject };
+    $("noteImageFile").click();
+  } else if (imgId) {
+    if (!(await askConfirm("確定要移除這張圖片嗎？移除後無法復原。", { confirmText: "移除", danger: true }))) return;
+    saveNote(id, subject, { imgs: (findNote(id)?.imgs || []).filter((x) => x !== imgId) });
+    await pruneNoteImages();
+    await showNoteImages(id);
+  } else if (e.target.closest(".note-delete")) {
+    const note = findNote(id);
+    if (note && !(await askConfirm(`確定要刪除「${noteTitle(note.text).slice(0, 30)}」${note.imgs.length ? "和裡面的圖片" : ""}嗎？刪除後無法復原。`, { confirmText: "刪除", danger: true }))) return;
+    saveNotebook(loadNotebook().filter((n) => n.id !== id));
+    renderNotebook();
+    $("addNote").focus();
+    if (note?.imgs.length) await pruneNoteImages();
+  }
+};
+$("noteImageFile").onchange = (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  return addNoteImages(noteImageTarget, files);
+};
+// 另一個瀏覽器分頁改了筆記就重畫，才不會拿舊內容蓋掉新的
+window.addEventListener("storage", (e) => {
+  if (e.key === "notebook") renderNotebook();
+});
 
 async function handleReviewListClick(e, sourceListFn, isBookmark) {
   const img = e.target.closest?.("img.q-img");
@@ -2491,6 +2731,7 @@ const BACKUP_KEYS = [
   "seenQuestions",
   "dailyStudyLog",
   "clinicSave",
+  "notebook",
   "instantExplain",
   "autoRemoveWrong",
   "noRepeatMode",
@@ -2533,13 +2774,15 @@ function restoreStudyBackupPayload(payload) {
   renderStreakLine();
   renderWrongBook();
   renderBookmarks();
+  renderNotebook();
   renderHistory();
 }
 
 if ($("exportDataBtn")) {
-  $("exportDataBtn").onclick = () => {
+  $("exportDataBtn").onclick = async () => {
     try {
       const payload = buildStudyBackupPayload();
+      payload.noteImages = await readNoteImages(loadNotebook().flatMap((n) => n.imgs));
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -2563,12 +2806,15 @@ if ($("importDataFile")) {
     try {
       const parsed = JSON.parse(await file.text());
       e.target.value = "";
-      const ok = await askConfirm("匯入備份將會覆寫目前的錯題簿、收藏、筆記、統計與診所進度，確定要繼續嗎？", {
+      const ok = await askConfirm("匯入備份將會覆寫目前的錯題簿、收藏、題目筆記、筆記本（含圖片）、統計與診所進度，確定要繼續嗎？", {
         confirmText: "確認匯入",
         danger: true,
       });
       if (!ok) return;
+      // 先放圖片、再換筆記、最後才清舊圖，中途失敗時原本的圖片還在
+      await putNoteImages(parsed?.noteImages);
       restoreStudyBackupPayload(parsed);
+      await pruneNoteImages();
       showNotice("已成功還原學習紀錄備份！", "ok");
     } catch (err) {
       e.target.value = "";
@@ -2826,4 +3072,5 @@ renderStreakLine();
 renderResumeDraftCard();
 renderWrongBook();
 renderBookmarks();
+renderNotebook();
 renderHistory();

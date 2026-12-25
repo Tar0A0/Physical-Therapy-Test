@@ -554,7 +554,7 @@ button.secondary:hover:not(:disabled) {
   bottom: 0;
   z-index: 40;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   background: var(--bg-paper);
   border-top: 1px solid var(--border-line);
   padding: 0 0.25rem env(safe-area-inset-bottom, 0px);
@@ -567,7 +567,7 @@ button.secondary:hover:not(:disabled) {
   align-items: center;
   justify-content: center;
   gap: 0.22rem;
-  padding: 0.62rem 0.25rem 0.55rem;
+  padding: 0.62rem 0 0.55rem;
   border: none;
   border-radius: 0;
   background: transparent;
@@ -1580,6 +1580,99 @@ button.q-tool-btn.active-note {
 .q-note-box textarea:focus-visible {
   outline: 2px solid var(--color-primary);
   border-color: var(--color-primary);
+}
+
+/* 筆記本 */
+.note-subjects {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.note-subjects .sub-tab {
+  flex-wrap: wrap;
+  min-height: 2.75rem;
+  padding: 0.35rem 0.2rem;
+}
+
+.note-snippet {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+.note-card[open] .note-snippet {
+  display: none;
+}
+
+.q-note-box .note-text {
+  field-sizing: content;
+  min-height: 12rem;
+  max-height: 65vh;
+  font-size: 1rem; /* 小於 16px 時 iPhone 會自動放大畫面 */
+}
+
+.note-imgs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  gap: 0.5rem;
+}
+
+.note-imgs:not(:empty) {
+  margin-top: 0.6rem;
+}
+
+.note-img {
+  position: relative;
+}
+
+.note-img button.note-img-open,
+.note-img button.note-img-open:hover:not(:disabled) {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  border: 1px solid var(--border-line);
+  border-radius: var(--radius);
+  font-size: 0.86rem;
+  cursor: zoom-in;
+}
+
+.note-img img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.note-img button.note-img-remove,
+.note-img button.note-img-remove:hover:not(:disabled) {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  width: 2.2rem;
+  height: 2.2rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(32, 35, 33, 0.85);
+  color: #FFFDF8;
+  line-height: 1;
+}
+
+.note-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 0.6rem;
+}
+
+.note-card button.note-delete,
+.note-card button.note-delete:hover:not(:disabled) {
+  color: var(--color-danger);
 }
 
 .q-note-preview {

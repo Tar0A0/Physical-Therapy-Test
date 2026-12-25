@@ -123,6 +123,8 @@ function createAppHarness({ initialStorage = {}, hasSwController = false, popupA
         return [];
       },
       setAttribute(k, v) { this.attrs[k] = String(v); },
+      addEventListener() {},
+      click() {},
       focus() {},
       select() {},
       scrollIntoView() { scrolled.push(id); },
@@ -642,7 +644,7 @@ async function testInstantExplainMode() {
 
 async function testTabLayoutAndSettings() {
   const html = fs.readFileSync("index.html", "utf8");
-  for (const tab of ["draw", "clinic", "wrong", "stats", "settings"]) {
+  for (const tab of ["draw", "clinic", "wrong", "notebook", "stats", "settings"]) {
     assert(html.includes(`data-tab="${tab}"`), `missing nav tab ${tab}`);
     assert(html.includes(`data-tab-panel="${tab}"`), `missing tab panel ${tab}`);
   }
@@ -767,6 +769,133 @@ async function testPowerUpgrades() {
   assert.strictEqual(h.getEl("imgLightboxImg").src, "img/test.png");
   h.ctx.closeImgLightbox();
   assert.strictEqual(h.getEl("imgLightbox").hidden, true);
+}
+
+async function testNotebook() {
+  const h = createAppHarness();
+  await h.waitReady();
+  const [basic, , , neuro] = vm.runInNewContext("NOTE_SUBJECTS", h.ctx);
+  const open = (subject) => h.getEl("noteSubjectTabs").onclick({ target: { closest: () => ({ dataset: { subject } }) } });
+  const type = (id, value) => h.getEl("noteList").oninput({ target: { value, closest: () => ({ dataset: { id }, querySelector: () => ({}) }) } });
+  const search = (value) => { h.getEl("noteSearch").value = value; h.getEl("noteSearch").oninput(); return h.getEl("noteList").innerHTML; };
+  const texts = (tokens = []) => [...h.ctx.searchNotebook(tokens)].map((n) => n.text);
+
+  // six subjects, each showing only its own notes
+  assert.strictEqual((h.getEl("noteSubjectTabs").innerHTML.match(/data-subject=/g) || []).length, 6);
+  type("a", "前鋸肌\n長胸神經 C5-C7");
+  open(neuro);
+  assert(h.getEl("noteList").innerHTML.includes("「神經」還沒有筆記"));
+  type("b", "Brunnstrom 分期\n<b>第一期</b>軟癱");
+  open(neuro);
+  let html = h.getEl("noteList").innerHTML;
+  assert(html.includes("Brunnstrom 分期") && !html.includes("前鋸肌"));
+  assert(html.includes("&lt;b&gt;第一期") && !html.includes("<b>第一期"), "note text reached the page unescaped");
+
+  // search: case-insensitive, every keyword must match, covers all six subjects
+  assert(search("brunnstrom　軟癱").includes("Brunnstrom 分期"));
+  assert(search("brunnstrom 骨折").includes("沒有符合的筆記"));
+  assert(search("長胸").includes("其他科有 1 則"));
+  search("");
+
+  // editing replaces the note and moves it to the front; clearing it deletes it
+  type("c", "第二則");
+  type("b", "改過的內容");
+  assert.deepStrictEqual(texts(), ["改過的內容", "第二則", "前鋸肌\n長胸神經 C5-C7"]);
+  type("c", "  \n ");
+  assert.strictEqual(texts().length, 2);
+
+  // delete asks first and removes only that note
+  const click = (id, cls, dataset = {}) => h.getEl("noteList").onclick({
+    target: { closest: (sel) => (sel === ".note-card" ? { dataset: { id } } : sel === cls ? { dataset } : null) },
+  });
+  const clickDelete = (id) => click(id, ".note-delete");
+  let pending = clickDelete("b");
+  h.getEl("noticeCancel").onclick();
+  await pending;
+  assert.strictEqual(texts().length, 2);
+  pending = clickDelete("b");
+  h.getEl("noticeConfirm").onclick();
+  await pending;
+  assert.deepStrictEqual(texts(), ["前鋸肌\n長胸神經 C5-C7"]);
+
+  // backup carries the notebook; an older backup without it leaves notes alone
+  const backup = h.ctx.buildStudyBackupPayload();
+  const h2 = createAppHarness();
+  await h2.waitReady();
+  h2.ctx.restoreStudyBackupPayload(backup);
+  assert.strictEqual(h2.ctx.loadNotebook()[0].subject, basic);
+  h2.ctx.restoreStudyBackupPayload({ data: {} });
+  assert.strictEqual(h2.ctx.loadNotebook().length, 1);
+
+  // images: kept outside localStorage, survive text edits, and an image alone keeps the note
+  const fakeImages = (app) => {
+    const map = new Map();
+    const store = {
+      get: (id) => ({ result: map.get(id) }),
+      put: (src, id) => { map.set(id, src); },
+      delete: (id) => map.delete(id),
+      getAllKeys: () => ({ set onsuccess(fn) { fn({ target: { result: [...map.keys()] } }); } }),
+    };
+    app.ctx.withNoteImages = async (mode, run) => run(store);
+    return map;
+  };
+  const images = fakeImages(h);
+  h.ctx.shrinkNoteImage = async (file) => { if (file.bad) throw new Error("decode"); return `data:image/jpeg;base64,${file.name}`; };
+  const upload = async (id, ...files) => { await click(id, ".note-add-img"); await h.getEl("noteImageFile").onchange({ target: { files } }); };
+  const note = (app, id) => peek(app, `findNote("${id}") || null`);
+  open(neuro);
+  await upload("p", { name: "one" }, { name: "壞檔.pdf", bad: true }, { name: "two" });
+  assert(h.getEl("noticeBar").innerHTML.includes("「壞檔.pdf」沒有加進去"));
+  assert.strictEqual(note(h, "p").imgs.length, 2);
+  assert.strictEqual(note(h, "p").subject, neuro);
+  assert(!h.store.get("notebook").includes("data:image"), "image data must not go to localStorage");
+  type("p", "有圖的筆記");
+  type("p", "");
+  assert.strictEqual(note(h, "p").imgs.length, 2);
+  const [firstImg] = note(h, "p").imgs;
+  pending = click("p", ".note-img-remove", { img: firstImg });
+  h.getEl("noticeConfirm").onclick();
+  await pending;
+  assert(!images.has(firstImg) && images.size === 1);
+
+  // export and import through the real buttons carry the images
+  let file;
+  h.ctx.URL = { createObjectURL: (blob) => { file = blob; return "blob:x"; } };
+  await h.getEl("exportDataBtn").onclick();
+  const json = await file.text();
+  const h3 = createAppHarness();
+  await h3.waitReady();
+  const images3 = fakeImages(h3);
+  images3.set("old", "data:image/jpeg;base64,old");
+  const importFile = async (text) => {
+    const done = h3.getEl("importDataFile").onchange({ target: { files: [{ text: async () => text }] } });
+    await new Promise((r) => setTimeout(r, 0));
+    h3.getEl("noticeConfirm").onclick();
+    await done;
+  };
+  await importFile(json);
+  assert.deepStrictEqual([...images3.entries()], [...images.entries()]);
+  assert.deepStrictEqual(note(h3, "p"), note(h, "p"));
+  // a backup may only bring in embedded images, never a link to another site
+  await importFile(JSON.stringify({ data: {}, noteImages: { [note(h, "p").imgs[0]]: "https://example.com/x.png" } }));
+  assert.deepStrictEqual([...images3.entries()], [...images.entries()]);
+
+  // deleting the note deletes its images
+  pending = clickDelete("p");
+  h.getEl("noticeConfirm").onclick();
+  await pending;
+  assert.strictEqual(images.size, 0);
+
+  // full storage: tell the user instead of losing the text silently
+  h.ctx.localStorage.setItem = () => { throw new Error("QuotaExceededError"); };
+  type("d", "存不下的筆記");
+  assert(h.getEl("noticeBar").innerHTML.includes("筆記沒有存到"));
+
+  // damaged data must not stop the page from loading
+  for (const notebook of ["{oops", "null", '{"a":1}', '[null,{"id":"x"},{"id":"y","subject":"不存在","text":"z"}]']) {
+    const bad = createAppHarness({ initialStorage: { notebook } });
+    assert.strictEqual(bad.ctx.loadNotebook().length, 0);
+  }
 }
 
 // ---------- 診所 ----------
@@ -1125,6 +1254,7 @@ async function testClinicEscaping() {
   await testInstantExplainMode();
   await testTabLayoutAndSettings();
   await testPowerUpgrades();
+  await testNotebook();
   await testClinicCaseData();
   await testClinicScoring();
   await testClinicVisitRules();

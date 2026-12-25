@@ -154,6 +154,23 @@
         </div>
       </div>
 
+      <div class="tab-panel" data-tab-panel="notebook" hidden>
+        <header class="page-head">
+          <p class="page-eyebrow">自己整理的重點</p>
+          <h2>筆記本</h2>
+          <p class="page-sub">記題庫以外的內容，六科分開放。打字時會自動儲存。</p>
+        </header>
+
+        <div id="noteSubjectTabs" class="sub-tabs note-subjects" role="tablist" aria-label="筆記科目"></div>
+        <div class="review-filter-bar">
+          <input id="noteSearch" type="search" class="review-search" placeholder="搜尋六科筆記（空白分隔多關鍵字）" aria-label="搜尋六科筆記" autocomplete="off" />
+        </div>
+        <button id="addNote" type="button">新增筆記</button>
+        <div id="noteList"></div>
+        <input id="noteImageFile" type="file" accept="image/*" multiple hidden />
+        <p class="tab-footnote">筆記只存在這個瀏覽器裡，請定期到「設定」匯出備份。</p>
+      </div>
+
       <div class="tab-panel" data-tab-panel="stats" hidden>
         <header class="page-head">
           <p class="page-eyebrow">作答紀錄</p>
@@ -215,7 +232,7 @@
           <div class="setting-row">
             <div class="setting-info">
               <div class="setting-title">學習紀錄備份與還原</div>
-              <div class="setting-sub">匯出或匯入錯題簿、收藏、筆記、統計、已抽紀錄與診所進度（JSON）</div>
+              <div class="setting-sub">匯出或匯入錯題簿、收藏、題目筆記、筆記本（含圖片）、統計、已抽紀錄與診所進度（JSON）</div>
             </div>
             <div class="setting-btn-group">
               <button id="exportDataBtn" type="button" class="secondary setting-btn">匯出</button>
@@ -322,6 +339,12 @@
             <span id="wrongNavBadge" class="nav-badge" hidden></span>
           </span>
           <span>錯題簿</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="notebook" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 4h11v16H7zM4.5 8H7M4.5 12H7M4.5 16H7M10.5 9h4.5M10.5 13h4.5" />
+          </svg>
+          <span>筆記本</span>
         </button>
         <button type="button" class="nav-tab" data-tab="stats" role="tab" aria-selected="false">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
