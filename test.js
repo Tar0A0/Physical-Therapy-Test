@@ -32,7 +32,7 @@ function makeCacheStorage() {
     return {
       async addAll(urls) {
         for (const u of urls) {
-          const abs = new URL(u, BASE_URL).href;
+          const abs = new URL(typeof u === "string" ? u : u.url, BASE_URL).href;
           map.set(abs, { ok: true, status: 200, url: abs, body: "v1-shell", clone() { return this; } });
         }
       },
@@ -160,7 +160,7 @@ function createAppHarness({ initialStorage = {}, hasSwController = false, popupA
     document: {
       getElementById: getEl,
       createElement: () => makeEl("tmp"),
-      body: { appendChild() {}, removeChild() {} },
+      body: { style: {}, appendChild() {}, removeChild() {} },
       addEventListener: (ev, fn) => docListeners.set(ev, fn),
       removeEventListener: (ev, fn) => { if (docListeners.get(ev) === fn) docListeners.delete(ev); },
     },
@@ -216,7 +216,7 @@ function createAppHarness({ initialStorage = {}, hasSwController = false, popupA
     clearTimeout,
   };
 
-  vm.runInNewContext(fs.readFileSync("app.js", "utf8"), ctx);
+  for (const file of ["app.js", "clinic.js"]) vm.runInNewContext(fs.readFileSync(file, "utf8"), ctx);
 
   return {
     ctx,
@@ -265,9 +265,11 @@ async function testServiceWorker() {
   let online = true;
   let netFetches = [];
   let serverHtml = "v2-fresh-html";
+  const cacheModes = [];
 
   const swCtx = {
     URL,
+    Request: class { constructor(url, init) { this.url = url; cacheModes.push(init.cache); } },
     caches: swCaches,
     self: {
       location: { origin: "https://example.com", href: `${BASE_URL}sw.js` },
@@ -275,9 +277,10 @@ async function testServiceWorker() {
       skipWaiting: async () => {},
       clients: { claim: async () => {} },
     },
-    fetch: async (req) => {
+    fetch: async (req, init) => {
       const u = typeof req === "string" ? req : req.url;
       netFetches.push(u);
+      if (init) cacheModes.push(init.cache);
       if (!online) throw new Error("offline");
       return { ok: true, status: 200, url: u, body: serverHtml, clone() { return { ...this }; } };
     },
@@ -287,7 +290,8 @@ async function testServiceWorker() {
   let p;
   handlers.install({ waitUntil: (x) => { p = x; } });
   await p;
-  assert.strictEqual(swCaches.stores.get("pt-exam-app-v1").size, 8);
+  assert.strictEqual(swCaches.stores.get("pt-exam-app-v1").size, 10);
+  assert.deepStrictEqual(cacheModes.splice(0), Array(10).fill("reload"));
 
   handlers.activate({ waitUntil: (x) => { p = x; } });
   await p;
@@ -308,6 +312,7 @@ async function testServiceWorker() {
   // Online root visit updates "./" and offline navigate returns updated HTML
   handlers.fetch({ request: { method: "GET", url: BASE_URL, mode: "navigate" }, respondWith: (x) => { respP = x; } });
   await respP;
+  assert.deepStrictEqual(cacheModes, ["no-cache"]);
   online = false;
   handlers.fetch({ request: { method: "GET", url: `${BASE_URL}?from=homescreen`, mode: "navigate" }, respondWith: (x) => { respP = x; } });
   const nav = await respP;
@@ -637,10 +642,11 @@ async function testInstantExplainMode() {
 
 async function testTabLayoutAndSettings() {
   const html = fs.readFileSync("index.html", "utf8");
-  for (const tab of ["draw", "wrong", "stats", "settings"]) {
+  for (const tab of ["draw", "clinic", "wrong", "stats", "settings"]) {
     assert(html.includes(`data-tab="${tab}"`), `missing nav tab ${tab}`);
     assert(html.includes(`data-tab-panel="${tab}"`), `missing tab panel ${tab}`);
   }
+  assert(/src="app\.js"[\s\S]*src="clinic\.js"/.test(html), "clinic.js must load after app.js");
   const css = fs.readFileSync("style.css", "utf8");
   assert.strictEqual((css.match(/\{/g) || []).length, (css.match(/\}/g) || []).length, "unbalanced CSS braces");
 
@@ -763,6 +769,351 @@ async function testPowerUpgrades() {
   assert.strictEqual(h.getEl("imgLightbox").hidden, true);
 }
 
+// ---------- 診所 ----------
+const CLINIC_STEPS = ["ask", "test", "dx", "tx"];
+const indexesWith = (c, step, field) => c[step].flatMap((it, i) => (it[field] ? [i] : []));
+const perfectPicks = (c) => ({
+  ask: indexesWith(c, "ask", "key"),
+  test: indexesWith(c, "test", "key"),
+  dx: indexesWith(c, "dx", "ok"),
+  tx: indexesWith(c, "tx", "ok"),
+});
+// JSON roundtrip: objects from another vm realm never pass deepStrictEqual
+const peek = (h, expr) => JSON.parse(vm.runInContext(`JSON.stringify(${expr})`, h.ctx));
+
+async function openClinicHarness(clinicSave) {
+  const h = createAppHarness({ initialStorage: { instantExplain: "0", ...(clinicSave && { clinicSave }) } });
+  await h.waitReady();
+  await h.ctx.openClinic();
+  return h;
+}
+
+function clickClinic(h, dataset) {
+  const el = { dataset, tagName: "BUTTON" };
+  const closest = (sel) => (Object.keys(dataset).some((k) => sel.includes(`data-${k}`)) ? el : null);
+  h.getEl("clinicBody").onclick({ target: { closest } });
+}
+
+function playClinic(h, c, picks) {
+  h.ctx.startClinicCase(c.id);
+  for (const step of CLINIC_STEPS) for (const i of picks[step] || []) h.ctx.clinicPick(step, i);
+  h.ctx.finishClinicCase();
+  return h.ctx.clinicScore(c, peek(h, "clinicSave.run.done"));
+}
+
+async function testClinicCaseData() {
+  const man = JSON.parse(fs.readFileSync("data/manifest.json", "utf8"));
+  const cases = JSON.parse(fs.readFileSync("data/cases.json", "utf8"));
+  const bank = new Map();
+  for (const { file } of man.chunks) {
+    for (const q of JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join("data/chunks", file))))) {
+      bank.set(`${q.exam}||${q.subject}||${q.num}`, q);
+    }
+  }
+
+  assert.strictEqual(cases.length, man.subjects.length * 2);
+  assert.strictEqual(new Set(cases.map((c) => c.id)).size, cases.length, "duplicate case id");
+  for (const subject of man.subjects) {
+    assert.strictEqual(cases.filter((c) => c.subject === subject).length, 2, `${subject} needs exactly 2 cases`);
+  }
+
+  const citeSubjects = ["基礎", "概論", "技術", "神經", "骨科", "心肺"];
+  for (const c of cases) {
+    for (const step of CLINIC_STEPS) {
+      for (const it of c[step]) {
+        const where = `${c.id} ${step}「${it.t}」`;
+        const needed = step === "ask" || step === "test" ? ["t", "a", "why"] : ["t", "why"];
+        for (const field of needed) assert(typeof it[field] === "string" && it[field].trim(), `${where} has no ${field}`);
+        assert(!(it.harm && (it.ok || it.key)), `${where} is both right and harmful`);
+
+        const cites = [...it.why.matchAll(/(\d{3})-([12]) (基礎|概論|技術|神經|骨科|心肺) (\d+)/g)];
+        assert.strictEqual(cites.length, (it.why.match(/\d{3}-[12]/g) || []).length, `${where} has a malformed citation: ${it.why}`);
+        for (const [text, year, term, tag, num] of cites) {
+          const key = `${year}年第${term === "1" ? "一" : "二"}次||${man.subjects[citeSubjects.indexOf(tag)]}||${num}`;
+          assert(bank.has(key), `${where} cites a missing question: ${text}`);
+        }
+      }
+    }
+
+    const right = perfectPicks(c);
+    assert.strictEqual(right.dx.length, 1, `${c.id} needs exactly 1 correct dx`);
+    assert.strictEqual(right.tx.length, 3, `${c.id} needs exactly 3 correct tx`);
+    assert(right.ask.length * 2 + right.test.length * 5 <= 30, `${c.id} key items do not fit in 30 minutes`);
+    assert(["test", "tx"].some((s) => indexesWith(c, s, "harm").length), `${c.id} has no harmful option`);
+
+    assert.deepStrictEqual([c.exams.length, new Set(c.exams).size], [3, 3], `${c.id} needs 3 distinct closing questions`);
+    for (const key of c.exams) {
+      const q = bank.get(key);
+      assert(q, `${c.id} closing question not in bank: ${key}`);
+      assert.strictEqual(q.subject, c.subject, `${c.id} closing question from another subject: ${key}`);
+      assert(!q.answers, `${key} has more than one answer`);
+      assert(!/[承呈同依]上題/.test(q.q), `${key} is a linked question`);
+      assert(![q.q, ...q.options].some((s) => s.includes("[IMG")), `${key} needs an image`);
+    }
+  }
+}
+
+async function testClinicScoring() {
+  const cases = JSON.parse(fs.readFileSync("data/cases.json", "utf8"));
+  const h = createAppHarness();
+  await h.waitReady();
+
+  // Cases are downloaded on the first open only
+  const caseFetches = () => h.fetchedUrls.filter((u) => u.includes("cases.json")).length;
+  assert.strictEqual(caseFetches(), 0);
+  await h.getEl("clinicNavBtn").onclick();
+  await h.ctx.openClinic();
+  assert.strictEqual(caseFetches(), 1);
+
+  for (const c of cases) {
+    const right = perfectPicks(c);
+    const best = () => peek(h, "clinicSave.best")[c.id];
+    const keyCount = right.ask.length + right.test.length;
+    const testFits = 30 - right.ask.length * 2 - right.test.length * 5 >= 5;
+
+    // One harmful choice costs 20 plus the right choice it displaces
+    let bestSoFar = 0;
+    for (const step of ["test", "tx"]) {
+      for (const bad of indexesWith(c, step, "harm")) {
+        const extra = step === "test" && testFits;
+        const lost = step === "tx" ? 10 : (extra ? 0 : 40 - Math.round((40 * (keyCount - 1)) / keyCount));
+        const score = playClinic(h, c, { ...right, [step]: [...(extra ? right[step] : right[step].slice(1)), bad] });
+        assert.strictEqual(score.total, 80 - lost, `${c.id} ${step} ${bad}`);
+        assert(score.stars < 3);
+        bestSoFar = Math.max(bestSoFar, score.stars);
+        assert.strictEqual(best(), bestSoFar);
+      }
+    }
+
+    // Perfect play is reachable within the time limit
+    const perfect = playClinic(h, c, right);
+    assert.strictEqual(perfect.total, 100, c.id);
+    assert.strictEqual(perfect.stars, 3);
+    assert.strictEqual(best(), 3);
+
+    // Everything wrong stops at 0, and a worse replay keeps the best stars
+    const wrong = (step) => c[step].flatMap((it, i) => (it.ok ? [] : [i]));
+    const worst = playClinic(h, c, { test: indexesWith(c, "test", "harm"), dx: [wrong("dx")[0]], tx: wrong("tx") });
+    assert(worst.harm > 0);
+    assert.strictEqual(worst.total, 0);
+    assert.strictEqual(worst.stars, 0);
+    assert.strictEqual(peek(h, "clinicSave.run.finished"), true);
+    assert.strictEqual(best(), 3);
+  }
+  assert.strictEqual(h.ctx.clinicRoomStars(h.ctx.shortSubjectName(cases[0].subject)), 6);
+  assert.deepStrictEqual(JSON.parse(h.store.get("clinicSave")), peek(h, "clinicSave"));
+
+  // Star thresholds: 40 key questions make every clue worth 1 point
+  const flat = { ask: Array(40).fill({ key: true }), test: [], dx: [{ ok: true }], tx: Array(3).fill({ ok: true }) };
+  const firstN = (n) => [...Array(n).keys()];
+  for (const [clues, tx, total, stars] of [[30, 3, 90, 3], [29, 3, 89, 2], [15, 3, 75, 2], [14, 3, 74, 1], [0, 3, 60, 1], [9, 2, 59, 0]]) {
+    const score = h.ctx.clinicScore(flat, { ask: firstN(clues), test: [], dx: [0], tx: firstN(tx) });
+    assert.deepStrictEqual([score.total, score.stars], [total, stars]);
+  }
+}
+
+async function testClinicVisitRules() {
+  const c = JSON.parse(fs.readFileSync("data/cases.json", "utf8"))[0];
+  const h = await openClinicHarness();
+  const done = () => peek(h, "clinicSave.run.done");
+
+  // Out of time or already done -> refused; spending the last minutes exactly is allowed
+  for (const [attempts, asks, tests, left] of [
+    [[["test", 6], ["ask", 1]], 0, 6, 0],
+    [[["test", 5], ["ask", 3]], 2, 5, 1],
+    [[["ask", 3], ["test", 5]], 3, 4, 4],
+  ]) {
+    h.ctx.startClinicCase(c.id);
+    for (const [step, n] of attempts) {
+      for (let i = 0; i < n; i++) {
+        h.ctx.clinicPick(step, i);
+        h.ctx.clinicPick(step, i);
+      }
+    }
+    assert.deepStrictEqual([done().ask.length, done().test.length], [asks, tests]);
+    assert.strictEqual(h.ctx.clinicMinutesLeft(peek(h, "clinicSave.run")), left);
+  }
+
+  // A harmful test warns at once, a safe one does not
+  const harmful = indexesWith(c, "test", "harm")[0];
+  h.ctx.startClinicCase(c.id);
+  h.ctx.hideNotice();
+  h.ctx.clinicPick("test", c.test.findIndex((it) => !it.harm));
+  assert.strictEqual(h.getEl("noticeBar").hidden, true);
+  h.ctx.clinicPick("test", harmful);
+  assert.strictEqual(h.getEl("noticeBar").hidden, false);
+  assert(h.getEl("noticeBar").innerHTML.includes(h.ctx.esc(c.test[harmful].why)));
+
+  // One dx at a time; a 4th treatment is refused until one is unticked
+  h.ctx.clinicPick("dx", 0);
+  h.ctx.clinicPick("dx", 1);
+  assert.deepStrictEqual(done().dx, [1]);
+  for (const [i, expected] of [[0, [0]], [1, [0, 1]], [2, [0, 1, 2]], [3, [0, 1, 2]], [1, [0, 2]], [3, [0, 2, 3]]]) {
+    h.ctx.clinicPick("tx", i);
+    assert.deepStrictEqual(done().tx, expected);
+  }
+
+  // Finishing needs 1 dx and 3 tx
+  for (const [dx, tx] of [[[], []], [[0], []], [[0], [0, 1]], [[], [0, 1, 2]]]) {
+    playClinic(h, c, { dx, tx });
+    assert.strictEqual(peek(h, "clinicSave.run.finished"), false);
+    assert.deepStrictEqual(peek(h, "clinicSave.best"), {});
+  }
+
+  // Leaving: asks only when there is progress; cancel keeps the run, confirm clears it
+  h.ctx.startClinicCase(c.id);
+  h.ctx.hideNotice();
+  await h.ctx.leaveClinicCase();
+  assert.strictEqual(peek(h, "clinicSave.run"), null);
+  h.ctx.startClinicCase(c.id);
+  h.ctx.clinicPick("ask", 0);
+  for (const [button, kept] of [["noticeCancel", true], ["noticeConfirm", false]]) {
+    const before = peek(h, "clinicSave.run");
+    const leaving = h.ctx.leaveClinicCase();
+    assert.deepStrictEqual(peek(h, "clinicSave.run"), before);
+    await h.ctx.openClinic(); // coming back to the tab while the question is still open
+    h.getEl(button).onclick();
+    await leaving;
+    assert.deepStrictEqual(peek(h, "clinicSave.run"), kept ? before : null);
+    assert.deepStrictEqual(JSON.parse(h.store.get("clinicSave")).run, kept ? before : null);
+  }
+
+  // The second tap of a double tap must not press what the new screen put under the finger
+  h.ctx.startClinicCase(c.id);
+  const { style } = h.ctx.document.body;
+  clickClinic(h, { pick: "0" });
+  assert(!style.pointerEvents);
+  clickClinic(h, { step: "test", key: "next" });
+  assert.strictEqual(style.pointerEvents, "none");
+  await new Promise((r) => setTimeout(r, 450));
+  assert.strictEqual(style.pointerEvents, "");
+}
+
+async function testClinicSaveAndBackup() {
+  const cases = JSON.parse(fs.readFileSync("data/cases.json", "utf8"));
+  const [c, other, third] = cases;
+  const h = await openClinicHarness(JSON.stringify({ best: { [other.id]: 2 }, run: null }));
+  h.ctx.startClinicCase(c.id);
+  h.ctx.clinicPick("ask", 2);
+  h.ctx.clinicPick("tx", 1);
+  clickClinic(h, { step: "test" });
+  h.ctx.clinicPick("test", 3);
+  const stored = h.store.get("clinicSave");
+  const good = JSON.parse(stored).run;
+  assert.strictEqual(good.step, "test");
+  assert.deepStrictEqual(good.done, { ask: [2], test: [3], dx: [], tx: [1] });
+
+  // Reopening the page resumes the same step, order and choices
+  const shownOrder = (x) => [...x.getEl("clinicBody").innerHTML.matchAll(/data-pick="(\d+)"/g)].map((m) => +m[1]);
+  const reopened = await openClinicHarness(stored);
+  assert.deepStrictEqual(peek(reopened, "clinicSave"), JSON.parse(stored));
+  assert.deepStrictEqual(shownOrder(reopened), good.order.test);
+
+  // Corrupted saves fall back to the patient list and keep valid stars
+  const best = { [c.id]: 2, [other.id]: 99, [third.id]: "x" };
+  const cleanBest = { [c.id]: 2, [other.id]: 3, [third.id]: 0 };
+  const brokenRuns = {
+    "unknown id": { ...good, id: "nobody" },
+    "unknown step": { ...good, step: "lunch" },
+    "inherited step name": { ...good, step: "constructor" },
+    "over the time limit": { ...good, done: { ...good.done, ask: good.order.ask, test: good.order.test } },
+    "too many dx": { ...good, done: { ...good.done, dx: good.order.dx } },
+    "too many tx": { ...good, done: { ...good.done, tx: good.order.tx } },
+    "index out of range": { ...good, done: { ...good.done, ask: [c.ask.length] } },
+    "repeated index": { ...good, done: { ...good.done, ask: [0, 0] } },
+    "order too short": { ...good, order: { ...good.order, tx: good.order.tx.slice(1) } },
+    "missing lists": { id: good.id, step: good.step },
+  };
+  for (const [name, saved, expected] of [
+    ["bad JSON", stored.slice(0, -1), {}],
+    ["not an object", "7", {}],
+    ...Object.entries(brokenRuns).map(([k, run]) => [k, JSON.stringify({ best, run }), cleanBest]),
+  ]) {
+    const x = await openClinicHarness(saved);
+    assert.deepStrictEqual(peek(x, "clinicSave"), { best: expected, run: null }, name);
+    assert(cases.every((p) => x.getEl("clinicBody").innerHTML.includes(`data-case="${p.id}"`)), name);
+  }
+
+  // Another browser tab saved stars meanwhile: saving here keeps them
+  reopened.store.set("clinicSave", JSON.stringify({ best: { [third.id]: 3 }, run: null }));
+  reopened.ctx.clinicPick("ask", 0);
+  assert.deepStrictEqual(JSON.parse(reopened.store.get("clinicSave")).best, { [other.id]: 2, [third.id]: 3 });
+
+  // Backup carries the clinic; an already open clinic shows the restored progress and does not overwrite it
+  const backup = h.ctx.buildStudyBackupPayload();
+  assert.strictEqual(backup.data.clinicSave, stored);
+  const h2 = await openClinicHarness(JSON.stringify({ best: { [third.id]: 1 }, run: null }));
+  h2.ctx.startClinicCase(other.id);
+  h2.ctx.restoreStudyBackupPayload(backup);
+  await h2.ctx.openClinic();
+  assert.strictEqual(h2.store.get("clinicSave"), stored);
+  assert.deepStrictEqual(peek(h2, "clinicSave"), JSON.parse(stored));
+}
+
+async function testClinicClosingQuiz() {
+  const c = JSON.parse(fs.readFileSync("data/cases.json", "utf8"))[0];
+  const h = await openClinicHarness();
+  playClinic(h, c, perfectPicks(c));
+  const draft = JSON.stringify({ items: [{ q: "未完成" }] });
+  for (const [button, kept] of [["noticeCancel", true], ["noticeConfirm", false]]) {
+    h.store.set("quizDraft", draft);
+    const starting = h.ctx.startClinicQuiz();
+    h.getEl(button).onclick();
+    await starting;
+    assert.strictEqual(h.store.get("quizDraft") === draft, kept, button);
+  }
+  const quiz = vm.runInContext("picked", h.ctx);
+  const keys = Array.from(quiz, (q) => h.ctx.getQKey(q));
+  assert.deepStrictEqual([...keys].sort(), [...c.exams].sort());
+  h.ctx.saveQuizDraft();
+  h.ctx.renderResumeDraftCard();
+  assert(h.getEl("resumeDraftMeta").textContent.startsWith("病例考題"));
+
+  quiz.forEach((q, i) => { h.getEl(`q${i}`)._checkedIdx = i ? q.answer : (q.answer + 1) % 4; });
+  await h.ctx.submit({ preventDefault() {} });
+  assert.deepStrictEqual(JSON.parse(h.store.get("wrongBook")).map((q) => h.ctx.getQKey(q)), [keys[0]]);
+  const [entry] = JSON.parse(h.store.get("examHistory"));
+  assert(entry.subject.startsWith("[病例]"), entry.subject);
+  assert.deepStrictEqual([entry.correct, entry.total], [2, 3]);
+
+  // 再抽一次 goes back to a normal quiz with the count from the home page
+  h.getEl("retry").onclick();
+  while (peek(h, "isLoadingQuiz")) await new Promise((r) => setTimeout(r, 5));
+  assert.strictEqual(peek(h, "lastMode"), "normal");
+  assert.strictEqual(peek(h, "picked.length"), 5);
+}
+
+async function testClinicEscaping() {
+  const h = await openClinicHarness();
+  const c = vm.runInContext("clinicCases[0]", h.ctx);
+  const fields = [];
+  const poison = (obj, field, name) => {
+    obj[field] = `<b title="${name}">`;
+    fields.push(name);
+  };
+  poison(c, "name", "name");
+  poison(c, "chief", "chief");
+  for (const step of CLINIC_STEPS) {
+    for (const it of c[step]) for (const f of ["t", "a", "why"]) if (it[f]) poison(it, f, `${step}.${f}`);
+  }
+
+  let html = "";
+  const collect = () => { html += ["clinicBody", "clinicScene", "noticeBar"].map((id) => h.getEl(id).innerHTML).join(""); };
+  h.ctx.renderClinic();
+  collect();
+  h.ctx.startClinicCase(c.id);
+  const picks = { ask: [0], test: indexesWith(c, "test", "harm"), dx: [0], tx: [0, 1, 2] };
+  for (const step of CLINIC_STEPS) {
+    clickClinic(h, { step });
+    for (const i of picks[step]) h.ctx.clinicPick(step, i);
+    collect();
+  }
+  h.ctx.finishClinicCase();
+  collect();
+  assert(!html.includes("<b title="), "patient text reached the page unescaped");
+  for (const name of new Set(fields)) assert(html.includes(`&lt;b title=&quot;${name}&quot;&gt;`), `${name} is never shown`);
+}
+
 (async () => {
   await testChunksAndDecompression();
   await testServiceWorker();
@@ -774,6 +1125,12 @@ async function testPowerUpgrades() {
   await testInstantExplainMode();
   await testTabLayoutAndSettings();
   await testPowerUpgrades();
+  await testClinicCaseData();
+  await testClinicScoring();
+  await testClinicVisitRules();
+  await testClinicSaveAndBackup();
+  await testClinicClosingQuiz();
+  await testClinicEscaping();
   console.log("All test.js suites passed!");
 })().catch((err) => {
   console.error(err);

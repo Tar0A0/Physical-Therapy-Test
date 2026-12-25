@@ -5,8 +5,10 @@ const APP_SHELL = [
   "./",
   "./style.css",
   "./app.js",
+  "./clinic.js",
   "./manifest.webmanifest",
   "./data/manifest.json",
+  "./data/cases.json",
   "./icons/icon.svg",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
@@ -14,7 +16,7 @@ const APP_SHELL = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(APP_CACHE).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())
+    caches.open(APP_CACHE).then((cache) => cache.addAll(APP_SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())
   );
 });
 
@@ -65,7 +67,8 @@ self.addEventListener("fetch", (event) => {
     (async () => {
       const cache = await caches.open(APP_CACHE);
       try {
-        const resp = await fetch(req);
+        // 每次都向伺服器確認版本，改版時才不會新舊檔案混用
+        const resp = await fetch(req.url, { cache: "no-cache", redirect: req.redirect });
         if (resp && resp.ok) {
           cache.put(getCleanAppCacheKey(req, url), resp.clone());
         }

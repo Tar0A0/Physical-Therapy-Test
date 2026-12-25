@@ -85,6 +85,19 @@
         </div>
       </div>
 
+      <div class="tab-panel" data-tab-panel="clinic" hidden>
+        <header id="clinicHead" class="page-head">
+          <p class="page-eyebrow">病例推理</p>
+          <h2>診所</h2>
+          <p id="clinicInfo" class="page-sub">選一位病人開始看診。</p>
+          <p class="page-sub">每次看診有 30 分鐘（模擬時間）。滿分 100：關鍵線索 40、判斷 30、治療 30，危險處置每項扣 20。</p>
+        </header>
+
+        <div id="clinicScene" class="clinic-scene" aria-hidden="true"></div>
+        <div id="clinicBody"></div>
+        <p class="tab-footnote">病人皆為虛構，內容僅供國考練習。</p>
+      </div>
+
       <div class="tab-panel" data-tab-panel="wrong" hidden>
         <header class="page-head">
           <p class="page-eyebrow">復習清單</p>
@@ -202,7 +215,7 @@
           <div class="setting-row">
             <div class="setting-info">
               <div class="setting-title">學習紀錄備份與還原</div>
-              <div class="setting-sub">匯出或匯入錯題簿、收藏、筆記、統計與已抽紀錄（JSON）</div>
+              <div class="setting-sub">匯出或匯入錯題簿、收藏、筆記、統計、已抽紀錄與診所進度（JSON）</div>
             </div>
             <div class="setting-btn-group">
               <button id="exportDataBtn" type="button" class="secondary setting-btn">匯出</button>
@@ -294,6 +307,12 @@
           </svg>
           <span>抽題</span>
         </button>
+        <button id="clinicNavBtn" type="button" class="nav-tab" data-tab="clinic" role="tab" aria-selected="false">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5M12 11.5v5M9.5 14h5" />
+          </svg>
+          <span>診所</span>
+        </button>
         <button type="button" class="nav-tab" data-tab="wrong" role="tab" aria-selected="false">
           <span class="nav-icon-wrap">
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -340,5 +359,6 @@
   </div>
 
   <script src="app.js"></script>
+  <script src="clinic.js"></script>
 </body>
 </html>

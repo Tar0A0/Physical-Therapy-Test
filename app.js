@@ -945,9 +945,8 @@ function renderResumeDraftCard() {
     return;
   }
   const answeredCount = draft.items.filter((x) => x._revealed || (x.chosen !== null && x.chosen !== undefined)).length;
-  const scopeLabel = draft.mode === "wrong"
-    ? "錯題測驗"
-    : (draft.mode === "bookmark" ? "收藏測驗" : (draft.subject && draft.subject !== "全部" ? shortSubjectName(draft.subject) : "全範圍"));
+  const scopeLabel = { wrong: "錯題測驗", bookmark: "收藏測驗", case: "病例考題" }[draft.mode]
+    || (draft.subject && draft.subject !== "全部" ? shortSubjectName(draft.subject) : "全範圍");
   if (meta) {
     meta.textContent = `${scopeLabel}・已答 ${answeredCount} / ${draft.items.length} 題（已用 ${formatDuration(draft.elapsedMs || 0)}）`;
   }
@@ -1599,9 +1598,11 @@ function finalizeQuiz({ scrollToResult = true } = {}) {
     if (scrollToResult) $("result").scrollIntoView({ behavior: "smooth" });
     const exam = $("exam").value;
     const baseLabel = exam && exam !== "全部" ? `${exam}・${$("subject").value}` : $("subject").value;
-    const label = lastMode === "wrong"
-      ? `[錯題] ${baseLabel}`
-      : (lastMode === "bookmark" ? `[收藏] ${baseLabel}` : baseLabel);
+    const label = {
+      wrong: `[錯題] ${baseLabel}`,
+      bookmark: `[收藏] ${baseLabel}`,
+      case: `[病例] ${picked[0].subject}`,
+    }[lastMode] || baseLabel;
     recordSubjectStats(perSubject, submitTs);
     recordDailyActivity(picked.length);
     saveHistory({ time: new Date().toLocaleString(), subject: label, correct, total: picked.length, pct });
@@ -2361,7 +2362,7 @@ $("retry").onclick = () => {
     window.scrollTo(0, 0);
     return;
   }
-  startQuiz(lastMode);
+  startQuiz(lastMode === "case" ? "normal" : lastMode);
 };
 $("backHome").onclick = () => {
   submitToken++;
@@ -2489,6 +2490,7 @@ const BACKUP_KEYS = [
   "examHistory",
   "seenQuestions",
   "dailyStudyLog",
+  "clinicSave",
   "instantExplain",
   "autoRemoveWrong",
   "noRepeatMode",
@@ -2561,7 +2563,7 @@ if ($("importDataFile")) {
     try {
       const parsed = JSON.parse(await file.text());
       e.target.value = "";
-      const ok = await askConfirm("匯入備份將會覆寫目前的錯題簿、收藏、筆記與統計紀錄，確定要繼續嗎？", {
+      const ok = await askConfirm("匯入備份將會覆寫目前的錯題簿、收藏、筆記、統計與診所進度，確定要繼續嗎？", {
         confirmText: "確認匯入",
         danger: true,
       });

@@ -71,7 +71,7 @@ body {
 .notice-bar.is-err,
 .notice-bar.is-danger {
   border-left-color: var(--color-danger);
-  background: var(--color-danger-tint);
+  background-image: linear-gradient(var(--color-danger-tint), var(--color-danger-tint));
 }
 
 .notice-msg {
@@ -554,7 +554,7 @@ button.secondary:hover:not(:disabled) {
   bottom: 0;
   z-index: 40;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   background: var(--bg-paper);
   border-top: 1px solid var(--border-line);
   padding: 0 0.25rem env(safe-area-inset-bottom, 0px);
@@ -1928,4 +1928,482 @@ button.lightbox-close:hover:not(:disabled) {
     grid-template-columns: 4.8rem 1fr auto auto;
     gap: 0.45rem;
   }
+}
+
+/* ---------- 診所：剖面圖場景 ---------- */
+.clinic-scene {
+  margin-bottom: 1.6rem;
+}
+
+.clinic-art {
+  display: block;
+  width: 100%;
+  fill: none;
+  stroke: var(--text-ink);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.clinic-scene .clinic-art {
+  max-height: max(62vh, 20rem);
+}
+
+.clinic-scene.is-visit .clinic-art {
+  max-height: none;
+  border: 1.5px solid var(--text-ink);
+}
+
+.clinic-art text {
+  fill: var(--text-ink);
+  stroke: none;
+  font-family: var(--font-serif);
+  font-size: 11px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+
+.clinic-scene.is-visit text {
+  font-size: 7px;
+}
+
+.clinic-art .sign {
+  fill: var(--bg-paper);
+  font-size: 13px;
+  letter-spacing: 0.12em;
+}
+
+.clinic-art .poche {
+  fill: var(--text-ink);
+  stroke: none;
+}
+
+.clinic-art .room {
+  fill: var(--bg-paper);
+  stroke: none;
+}
+
+.clinic-art .floor {
+  fill: var(--bg-hover);
+  stroke: none;
+}
+
+.clinic-art .f0 { fill: var(--bg-paper); }
+.clinic-art .f1 { fill: var(--color-primary); }
+.clinic-art .f2 { fill: #C9A24B; }
+.clinic-art .f3 { fill: #C46F52; }
+.clinic-art .f4 { fill: #8FA5AE; }
+.clinic-art .f5 { fill: #B9966B; }
+
+.clinic-art .s0 { stroke: var(--bg-paper); }
+.clinic-art .s1 { stroke: var(--color-primary); }
+.clinic-art .s3 { stroke: #C46F52; }
+
+.clinic-art .thin { stroke-width: 0.5; }
+.clinic-art .ink { fill: var(--text-ink); stroke: none; }
+
+.clinic-art .skin { fill: #EFC9A4; }
+.clinic-art .wrap { fill: #FFFDF8; }
+.clinic-art .pants { fill: #5B6470; }
+.clinic-art .shoe { fill: #2B2B2B; }
+.clinic-art .eye { fill: #2B2B2B; stroke: none; }
+.clinic-art .face { stroke: #2B2B2B; stroke-width: 0.8; }
+.clinic-art .flush { fill: #D9583F; fill-opacity: 0.55; stroke: none; }
+.clinic-art .tyre { fill: #2B2B2B; }
+.clinic-art .stick { stroke-width: 1.4; }
+.clinic-art .green { stroke: var(--color-primary); }
+.clinic-art .strap { stroke: #8B6B45; stroke-width: 1.8; }
+.clinic-art .screen { fill: #22332D; }
+.clinic-art .trace { stroke: #7FD1B3; }
+.clinic-art .hit { fill: transparent; stroke: none; }
+
+.clinic-queue {
+  cursor: pointer;
+}
+
+.clinic-scene[data-step="test"] .clinic-therapist,
+.clinic-scene[data-step="tx"] .clinic-therapist {
+  transform: translateX(-5px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .clinic-therapist {
+    transition: transform 0.45s ease;
+  }
+
+  .clinic-scene.is-entering .clinic-zoom {
+    animation: clinic-enter 0.65s cubic-bezier(0.22, 0.7, 0.2, 1);
+  }
+}
+
+@keyframes clinic-enter {
+  from { transform: scale(0.47); }
+}
+
+/* ---------- 診所：名單、看診與檢討 ---------- */
+#clinicBody h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  margin: 1.9rem 0 0;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--border-strong);
+  font-family: var(--font-serif);
+  font-size: 1.12rem;
+  letter-spacing: 0.04em;
+}
+
+.clinic-room:first-child h3 {
+  margin-top: 0;
+}
+
+.clinic-room h3 span {
+  font-family: var(--font-sans);
+  font-size: 0.84rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+button.clinic-patient,
+button.clinic-ask {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  width: 100%;
+  min-height: 2.9rem;
+  padding: 0.7rem 0.25rem;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-ink);
+  text-align: left;
+}
+
+button.clinic-patient {
+  border-bottom: 1px solid var(--border-line);
+}
+
+button.clinic-patient:hover:not(:disabled),
+button.clinic-ask:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: var(--bg-hover);
+}
+
+.clinic-avatar {
+  flex: 0 0 auto;
+  width: 3rem;
+  background: var(--bg-hover);
+  border-radius: 50%;
+}
+
+.clinic-patient-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.clinic-patient-text strong {
+  display: block;
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.clinic-patient-text span {
+  font-size: 0.88rem;
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.clinic-new,
+.clinic-stars {
+  flex: 0 0 auto;
+  font-size: 0.84rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.clinic-stars {
+  font-size: 1rem;
+  letter-spacing: 0.08em;
+  color: var(--color-primary);
+}
+
+.clinic-visit-head h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.5rem;
+  letter-spacing: 0.04em;
+}
+
+.clinic-visit-head h2 span {
+  margin-left: 0.6rem;
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--text-muted);
+}
+
+.clinic-visit-head blockquote {
+  margin: 0.25rem 0 1.1rem;
+  font-family: var(--font-serif);
+  font-size: 1.06rem;
+  line-height: 1.75;
+}
+
+.clinic-time {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.clinic-time strong {
+  font-size: 1rem;
+  color: var(--text-ink);
+}
+
+.clinic-steps {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 1.25rem 0 0.6rem;
+}
+
+.clinic-steps button.sub-tab {
+  min-height: 2.75rem;
+  padding: 0.45rem 0.2rem;
+  font-size: 0.94rem;
+}
+
+/* 深色主題的主色較亮，淺色字與淡綠底對比不足 */
+#clinicBody .start-cta {
+  color: var(--bg-paper);
+}
+
+.clinic-steps .sub-tab.active .sub-tab-count {
+  background: var(--bg-subtle);
+}
+
+.clinic-item {
+  border-bottom: 1px solid var(--border-line);
+}
+
+button.clinic-ask {
+  justify-content: space-between;
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+.clinic-ask span {
+  flex: 0 0 auto;
+  font-size: 0.84rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+button.clinic-ask[aria-disabled="true"] {
+  padding-bottom: 0.2rem;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.clinic-ask[aria-disabled="true"] span {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--color-primary);
+}
+
+.clinic-answer {
+  margin: 0;
+  padding: 0 2rem 0.85rem 0.25rem;
+  font-family: var(--font-serif);
+  font-size: 1.02rem;
+  line-height: 1.75;
+}
+
+.clinic-answer.is-harm {
+  color: var(--color-danger);
+}
+
+#clinicBody .opt-item {
+  padding: 0.6rem 0.7rem;
+}
+
+#clinicBody .opt-item input {
+  flex: 0 0 auto;
+  margin: 0;
+  outline: none;
+  transform: translateY(1px);
+}
+
+#clinicBody .opt-item:has(input:disabled) {
+  background: transparent;
+  cursor: not-allowed;
+}
+
+#clinicBody .opt-item:has(input:disabled) .opt-text {
+  color: var(--text-muted);
+}
+
+#clinicBody .opt-item:has(input:focus-visible),
+.clinic-chart summary:focus-visible {
+  outline: 2px solid var(--color-primary);
+}
+
+.clinic-chart {
+  margin: 0.9rem 0 1rem;
+  border-top: 1.5px solid var(--text-ink);
+  border-bottom: 1.5px solid var(--text-ink);
+}
+
+.clinic-chart summary {
+  padding: 0.65rem 0.25rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.clinic-chart dl,
+.clinic-chart p {
+  margin: 0;
+  padding: 0 0.25rem 0.9rem;
+}
+
+.clinic-chart p,
+.clinic-chart dt {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+.clinic-chart dd {
+  margin: 0 0 0.6rem;
+  font-family: var(--font-serif);
+  line-height: 1.7;
+}
+
+.clinic-chart dd:last-child {
+  margin-bottom: 0;
+}
+
+.clinic-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 1.6rem;
+}
+
+.clinic-actions .tab-footnote {
+  margin: 0;
+}
+
+#clinicBody > .secondary {
+  margin-top: 0.8rem;
+}
+
+#clinicBody .link-btn,
+#clinicBody .secondary {
+  min-height: 2.75rem;
+  padding: 0.45rem 1rem;
+  font-size: 0.94rem;
+}
+
+.clinic-actions .secondary {
+  width: 100%;
+}
+
+.clinic-result {
+  text-align: center;
+}
+
+.clinic-result h2 {
+  margin: 0;
+  outline: none;
+  font-family: var(--font-serif);
+  font-size: 1.5rem;
+  letter-spacing: 0.04em;
+}
+
+.clinic-result .clinic-stars {
+  font-size: 1.9rem;
+}
+
+.clinic-result dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0.9rem 0 0;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.clinic-result dt {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.clinic-result dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.clinic-result .is-harm dd {
+  color: var(--color-danger);
+}
+
+.clinic-result > p {
+  margin: 0.9rem 0 0;
+}
+
+.clinic-review {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.clinic-review li {
+  padding: 0.8rem 0.25rem;
+  border-bottom: 1px solid var(--border-line);
+}
+
+.clinic-review p {
+  margin: 0;
+}
+
+.clinic-tag {
+  margin-right: 0.6rem;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.is-ok .clinic-tag {
+  color: var(--color-primary);
+}
+
+.is-harm .clinic-tag {
+  color: var(--color-danger);
+}
+
+.is-missed .clinic-tag {
+  color: var(--text-ink);
+}
+
+.clinic-mine {
+  margin-left: 0.6rem;
+  padding: 0.1rem 0.45rem;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.clinic-review-a {
+  font-family: var(--font-serif);
+}
+
+.clinic-review-why {
+  font-size: 0.9rem;
+  color: var(--text-muted);
 }

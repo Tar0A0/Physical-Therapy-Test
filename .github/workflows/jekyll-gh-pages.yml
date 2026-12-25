@@ -35,6 +35,7 @@ jobs:
       - name: Run syntax checks and tests
         run: |
           node --check app.js
+          node --check clinic.js
           node --check sw.js
           node --check build-bank.js
           node --check sync-moex.js
